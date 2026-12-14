@@ -268,6 +268,8 @@ fi
 pictures() {
     echo icon panel panel-scheduler menu-panel form-new form-new-id form-new-name form-new-schedule
     echo form-edit form-new-taken form-edit-name form-edit-limit form-edit-kept
+    # The new form of a command job, with Advanced open.
+    echo form-new-command
     # The three looks of the icon on a light and a dark menu bar, at twice and at their real size.
     echo icon-looks icon-looks-1x
     # The Settings window, also while macOS does not allow notifications, while it waits to start jugi at login, in an
