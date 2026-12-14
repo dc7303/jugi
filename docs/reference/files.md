@@ -20,6 +20,7 @@ The home folder is `$JUGI_HOME`, or `~/.jugi` when `JUGI_HOME` is unset or empty
         command.json
         events.jsonl
         stderr.log
+        output.log
         precheck.log
         report-schema.json
         <log>.deleted
@@ -100,14 +101,14 @@ A job id is 1 to 63 characters. It uses lowercase letters, digits, and hyphens, 
 | `name` | string | the id | Name shown for the job. It is not empty. `jugi add` uses the id when the name it is given is empty. |
 | `enabled` | boolean | `true` | `false` while the job is paused. A paused job does not run at its scheduled times. |
 | `schedule` | string | none, given to `jugi add` | When the job runs, as a cron expression in the Mac's local time. See [Schedule](#schedule). |
-| `agent` | string | `"claude"` | Agent that runs the job: `claude` or `codex`. |
+| `agent` | string | `"claude"` | Agent that runs the job: `claude` or `codex`. `command` makes a command job, which runs the shell command in `prompt.md` and no agent. A command job takes no `model`, `effort`, `permission`, or `extraArgs`, and jugi refuses a file that gives it one. A job keeps its kind: an edit cannot turn a command job into an agent job, or an agent job into a command job. |
 | `model` | string or null | `null` | Model passed to the agent. `null` leaves the agent's own default. |
 | `effort` | string or null | `null` | Effort level passed to the agent. `null` leaves the agent's own default. |
-| `cwd` | string | the folder `jugi add` ran in | Absolute path of the folder the agent works in. |
+| `cwd` | string | the folder `jugi add` ran in | Absolute path of the folder the agent or the command works in. |
 | `env` | object of strings | `{}` | Environment variables set for each run. A name uses letters, digits, and underscores, and does not start with a digit. Names are written in sorted order. |
 | `permission` | string or null | `null` | Passed to Claude Code as its permission mode, `--permission-mode`: `acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk`, or `plan`. In `manual`, nobody can approve a call in a scheduled run, so Claude Code denies a call that needs approval, such as a shell command that creates a file in the working folder. Passed to Codex as its sandbox mode, `--sandbox`: `read-only`, `workspace-write`, or `danger-full-access`. Codex's sandbox blocks the network and every write in `read-only`. In `workspace-write`, it lets Codex write files in the job's working folder but not in its `.git` folder, and it blocks the network unless Codex's setting `sandbox_workspace_write.network_access` is true. Codex's own configuration file can set it, and so can `-c` in `extraArgs`, with the key `sandbox_workspace_write.network_access=true` or with the inline table `sandbox_workspace_write={network_access=true}`. `danger-full-access` runs commands without the sandbox. `null` leaves the agent's own setting. |
 | `extraArgs` | list of strings | `[]` | Extra arguments passed to the agent, in order. jugi writes them into this file and into each run's `command.json`, and `ps` shows them to every user of the Mac while the agent runs. When the job sets the Codex sandbox mode here, the `fix` of a block on `Codex sandbox` can repeat them in `run.json`. Put a secret, such as a token, in `env` instead. jugi gives the agent the values of `env` in its environment, not in its arguments, and `command.json` names those variables without their values. `jugi edit --extra-arg` replaces the whole list, and `jugi edit --add-extra-arg` adds to its end. For Codex, `-c` with `sandbox_workspace_write.network_access=true` or with `sandbox_workspace_write={network_access=true}` allows the network in `workspace-write`, as Codex's own configuration file can, and `--add-dir` and a folder, or `-c` with the folder in `sandbox_workspace_write.writable_roots`, let Codex write in that folder too. Codex reads no option after `--`, which ends its options, and takes the word after it as the prompt. Codex refuses to start when its sandbox mode is set twice, so `jugi add` and `jugi edit` refuse a Codex job that sets it twice before any `--`: with `permission`, which jugi passes as `-s`, and with `-s` or `--sandbox` here, with two of those here, with `--approve-for-me` beside one of them or beside `--dangerously-bypass-approvals-and-sandbox`, or with one flag twice. The error names both settings and says which to keep. Codex takes `--dangerously-bypass-approvals-and-sandbox` beside a mode, and the flag wins. |
-| `precheck` | string or null | `null` | Shell command run before the agent starts. When it fails, the agent does not start and the run ends as blocked with reason `precheck`. |
+| `precheck` | string or null | `null` | Shell command run before the agent or the command starts. When it fails, neither starts and the run ends as blocked with reason `precheck`. |
 | `timeoutMinutes` | integer, at least 1 | `60` | A run that lasts longer than this many minutes is stopped and ends as `timedOut`. The macOS timer that jugi waits with takes at most 2,147,483,647 seconds, about 68 years, so a value above 35,791,394 runs with that limit. |
 | `catchUpMinutes` | integer, at least 1 | `720` | A fire time missed while the Mac was asleep or off still runs if it is at most this many minutes late. Only the most recent missed fire time runs. |
 | `historyDays` | integer, at least 1 | `30` | Run records older than this many days are deleted. |
@@ -120,7 +121,7 @@ A pause moves `armedAt` as a resume does, so a block from before the pause stops
 
 ## jobs/&lt;job-id&gt;/prompt.md
 
-The prompt given to the agent, as UTF-8 text, exactly as it was given. It is not empty and not only whitespace.
+The prompt given to the agent, as UTF-8 text, exactly as it was given. It is not empty and not only whitespace. A command job keeps its shell command here instead.
 
 ## runs/&lt;job-id&gt;/.lock
 
@@ -221,7 +222,7 @@ A job folder without `job.json`, such as one that a removal left when it stopped
 | `endedAt` | time or null | `null` | When the run ended. `null` while the run is going. |
 | `pid` | integer or null | `null` | Process id recorded by the run. |
 | `outcome` | object or null | `null` | How the run ended. `null` while the run is going. See [Outcome](#outcome). |
-| `agent` | string | none | Agent that ran: `claude` or `codex`. |
+| `agent` | string | none | Agent that ran: `claude` or `codex`, or `command` for a run of a command job, whose `model`, `effort`, `sessionId`, `costUSD`, and `tokens` are `null`. |
 | `model` | string or null | `null` | Model the run used. `null` when the agent's default was used. |
 | `effort` | string or null | `null` | Effort level the run used. `null` when the agent's default was used. |
 | `sessionId` | string or null | `null` | The agent's session id, which reopens the run's conversation. `null` when the agent reported none. |
@@ -255,9 +256,9 @@ No token counts in two of `input`, `cacheRead`, `cacheWrite`, and `output`, so t
 
 | `kind` | Other keys | Meaning |
 | --- | --- | --- |
-| `succeeded` | `summary` (string) | The run finished. `summary` is a short account of what it did. An agent that ends with exit code 0 and an empty last message that is not a report gets the summary `claude ended without a final message.` or `codex ended without a final message.`, and a completed report with an empty summary gets `The agent said that it was done but did not say what it did.` |
+| `succeeded` | `summary` (string) | The run finished. `summary` is a short account of what it did. An agent that ends with exit code 0 and an empty last message that is not a report gets the summary `claude ended without a final message.` or `codex ended without a final message.`, and a completed report with an empty summary gets `The agent said that it was done but did not say what it did.` A command job's run is described under [output.log](#runsjob-idrun-idoutputlog). |
 | `blocked` | `reason` (string), `on` (string), `detail` (string), `fix` (string or null) | Something that needs a person stopped the run. `reason` is `authentication`, `permission`, `precheck`, or `other`. `on` names the platform or tool that blocked it, such as `GitHub CLI`. `detail` says what happened. `fix` says what to change, and names the job by its id. jugi writes it, never the agent, and it is `null` when jugi does not know what to change. A file written before `fix` existed has no such key and reads as `null`. |
-| `failed` | `exitCode` (integer or null), `message` (string) | The run failed for another reason. `exitCode` is the agent's exit code, or `null` when there is none. `message` is `interrupted` when `jugi run` got SIGINT, SIGTERM, or SIGHUP. |
+| `failed` | `exitCode` (integer or null), `message` (string) | The run failed for another reason. `exitCode` is the exit code of the agent or the command, or `null` when there is none. `message` is `interrupted` when `jugi run` got SIGINT, SIGTERM, or SIGHUP. |
 | `timedOut` | none | The run lasted longer than `timeoutMinutes` and was stopped. |
 | `skipped` | `reason` (string) | The run did not start. `reason` is `overlap` when an earlier run of the job still held the lock or, for a scheduled run, was going at its fire time, or `stale` when the run was scheduled and a newer run of the job had already run. |
 
@@ -276,7 +277,7 @@ A blocked report in the agent's last result blocks the run, whatever else the re
 
 ## runs/&lt;job-id&gt;/&lt;run-id&gt;/command.json
 
-What the run started. jugi writes it just before it starts the agent, so a run folder without it, and without the `command.json.deleted` that [retention](#logs-that-retention-deleted) leaves in its place, is a run whose agent never started.
+What the run started. jugi writes it just before it starts the agent or the command, so a run folder without it, and without the `command.json.deleted` that [retention](#logs-that-retention-deleted) leaves in its place, is a run whose agent or command never started. For a command job, `executable` is `/bin/sh`, and `arguments` are `-c` and the command.
 
 ```json
 {
@@ -294,7 +295,7 @@ What the run started. jugi writes it just before it starts the agent, so a run f
 | `schemaVersion` | integer | Version of this file's format. |
 | `executable` | string | Absolute path of the program the run started, found on the `PATH` of the run environment. |
 | `arguments` | list of strings | The arguments after the executable, in order. The job's `extraArgs` come last, so a secret in them stays in this file until retention deletes the run's logs. A secret belongs in the job's `env`, whose values this file never holds. |
-| `cwd` | string | The folder the agent started in: the job's `cwd`. |
+| `cwd` | string | The folder the agent or the command started in: the job's `cwd`. |
 | `jobEnv` | list of strings | Names of the job's `env` variables, sorted. The values are never written to this file. |
 | `shell` | string | How the shell that supplied the run environment was started: `<shell> -l -i`, or `<shell> -l` when that failed. |
 
@@ -327,11 +328,17 @@ The file holds whatever the agent read and wrote, such as file contents and comm
 
 The agent's standard error. `jugi logs --stderr` prints it unchanged. When the agent ends without a result, or a Codex turn fails without a message, the outcome's message ends with the last lines of this file. A Claude Code run has a result once it writes a `result` event, and a Codex run has one once it writes an `agent_message` item or a `turn.failed` event.
 
+## runs/&lt;job-id&gt;/&lt;run-id&gt;/output.log
+
+The standard output and standard error of the command of a command job, in the order the command wrote them. Only a run of a command job has this file, and such a run has no `events.jsonl` and no `stderr.log`. `jugi logs` prints it, cleaned as an outcome is, and `jugi logs --raw` prints it unchanged. `jugi logs --stderr` refuses a run of a command job.
+
+The command's exit gives the outcome. Exit code 0 is `succeeded`, whose `summary` is the last line of this file that is not blank, or `The command printed nothing.` Any other exit code is `failed` with that code, and a signal is `failed` with the `exitCode` `null`. The `message` of a failure is the last three lines of this file that are not blank, joined with ` / `, or a sentence that names the code or the signal when the command printed nothing. jugi reads those lines from the last 64 KiB of the file. The time limit and a signal to `jugi run` end the run as they end a run of an agent.
+
 ## runs/&lt;job-id&gt;/&lt;run-id&gt;/precheck.log
 
-The standard output and standard error of the precheck, in the order it printed them. Only a run whose job has a precheck has this file. When the agent did not start, `jugi logs` prints it, cleaned as an outcome is.
+The standard output and standard error of the precheck, in the order it printed them. Only a run whose job has a precheck has this file. When the agent or the command did not start, `jugi logs` prints it, cleaned as an outcome is.
 
-jugi creates `events.jsonl`, `stderr.log`, and `precheck.log` with mode `0600` before the process that writes them starts. They are not written under a temporary name, so a reader can see a partly written last line.
+jugi creates `events.jsonl`, `stderr.log`, `output.log`, and `precheck.log` with mode `0600` before the process that writes them starts. They are not written under a temporary name, so a reader can see a partly written last line.
 
 ## runs/&lt;job-id&gt;/&lt;run-id&gt;/report-schema.json
 
@@ -341,14 +348,14 @@ Only a Codex run has this file. It holds the JSON Schema of the report that ever
 
 Once a day, retention deletes the logs of each run that is older than both the job's `logDays` days and its `catchUpMinutes` minutes: every file and folder in the run folder except `run.json`, as [Scheduler](scheduler.md#retention) describes. The run folder and its `run.json` stay for `historyDays`, so `jugi runs`, `jugi stats`, and the status still read the run. The run that is going keeps its logs. While no run is going, the run that the job needs attention for keeps them too, until a pause, a resume, or a newer run clears the block.
 
-Before retention deletes `command.json`, `events.jsonl`, `stderr.log`, or `precheck.log`, it creates an empty file with the same name and `.deleted` added, such as `events.jsonl.deleted`. A reader can therefore tell a log that retention deleted from one that the run never wrote. Once nothing else is left, retention creates the empty file `logs.deleted`, and later passes do not look in the folder again. A pass that stops halfway leaves each log either in place or deleted with its mark there, and no `logs.deleted`, so the next pass deletes the rest. A log next to its mark is read as before.
+Before retention deletes `command.json`, `events.jsonl`, `stderr.log`, `output.log`, or `precheck.log`, it creates an empty file with the same name and `.deleted` added, such as `events.jsonl.deleted`. A reader can therefore tell a log that retention deleted from one that the run never wrote. Once nothing else is left, retention creates the empty file `logs.deleted`, and later passes do not look in the folder again. A pass that stops halfway leaves each log either in place or deleted with its mark there, and no `logs.deleted`, so the next pass deletes the rest. A log next to its mark is read as before.
 
 The readers say what happened, without a number of days, because the job's `logDays` may have changed since:
 
-- `jugi logs` prints the run's line from `run.json`, then says that jugi deleted the logs of the run when they passed the days that the job kept logs, and that `jugi runs` and `jugi stats` still read its record. When the agent did not start, it says so, and when the run had a precheck, it says that jugi deleted what the precheck printed.
+- `jugi logs` prints the run's line from `run.json`, then says that jugi deleted the logs of the run when they passed the days that the job kept logs, and that `jugi runs` and `jugi stats` still read its record. When the agent or the command did not start, it says so, and when the run had a precheck, it says that jugi deleted what the precheck printed.
 - `jugi logs --raw` and `jugi logs --stderr` exit `1` and say that jugi deleted the file and how to see the run's outcome.
 - The menu bar app explains a precheck's block from `precheck.log`, which retention keeps while the job needs attention. When the file is gone anyway, as after the clock was set back, the app shows the detail that `run.json` keeps and says that jugi deleted the rest of what the precheck printed.
-- `jugi stats` counts a run with `command.json.deleted` as a run whose agent started.
+- `jugi stats` counts a run with `command.json.deleted` as a run whose agent or command started.
 
 ## Disk that runs take
 
@@ -361,7 +368,9 @@ A run that answered one word took this much, with Claude Code 2.1.341 and Codex 
 | Claude Code | 48 KiB | `events.jsonl` takes 40 KiB. More than half of it is the `init` event, which lists every tool, plugin, and skill that Claude Code has, so it grows with what is installed. |
 | Codex | 20 KiB | Five files of less than 1 KiB, which take 4 KiB each. |
 
-A run that reads files and runs commands takes more, because `events.jsonl` holds whatever the agent read and wrote. jugi puts no limit on the size of `events.jsonl`, `stderr.log`, or `precheck.log`. The agent and the precheck write them for as long as they run, and `timeoutMinutes` bounds only how long that is.
+A run of a command job that printed three lines took 12 KiB: `run.json`, `command.json`, and `output.log`, each less than 1 KiB.
+
+A run that reads files and runs commands takes more, because `events.jsonl` holds whatever the agent read and wrote. jugi puts no limit on the size of `events.jsonl`, `stderr.log`, `output.log`, or `precheck.log`. The agent, the command, and the precheck write them for as long as they run, and `timeoutMinutes` bounds only how long that is.
 
 Retention bounds how long they stay. Once a day, `jugi tick` deletes the logs of the runs older than the job's `logDays` and the run folders older than its `historyDays`, but neither of a run younger than its `catchUpMinutes`, as [Scheduler](scheduler.md#retention) describes. Just before a pass, a job therefore holds up to one more day of runs, and of logs. A run folder whose logs are gone takes 4 KiB, its `run.json`, because the marks that it holds are empty. At the defaults of 7 days of logs and 30 days of history, with run folders of the sizes above:
 
@@ -393,7 +402,7 @@ A run never inherits the environment of the command that started it, so a job be
 2. The shell prints its environment between two random markers. jugi reads only what is between them, so startup files may print anything.
 3. When that shell fails or does not finish in 20 seconds, jugi tries `<shell> -l`. When that fails too, the run ends `failed` with a message that says what to check. When `<shell> -l` gives the environment and the agent is not on its `PATH`, the message also says how `<shell> -l -i` failed, because startup files that only an interactive shell reads often add the agent's folder to `PATH`.
 4. jugi drops `PWD`, `OLDPWD`, `SHLVL`, and `_`, sets `LANG=en_US.UTF-8` when none of `LC_ALL`, `LC_CTYPE`, and `LANG` is set, and lays the job's `env` on top.
-5. jugi finds the agent's executable by looking in each folder of that `PATH`. It never asks the shell, because in an interactive shell the agent's name can be an alias.
+5. jugi finds the agent's executable by looking in each folder of that `PATH`. It never asks the shell, because in an interactive shell the agent's name can be an alias. A command job starts `/bin/sh`, so jugi looks for no executable.
 
 The shell, the login check, the precheck, and the agent each start in a session of its own. None of them has a controlling terminal, even when a person types `jugi run` in a terminal, so a run from a terminal behaves like a run that launchd starts. An interactive shell that shared jugi's terminal would try to take the terminal over and be stopped until the shell's 20 seconds ran out. To stop one of these processes, jugi signals the process group that its session starts with, whose id is the process's pid.
 
@@ -404,12 +413,14 @@ jugi never writes to disk a value that it read from the login shell, and it neve
 ### Steps before the agent starts
 
 - When the job's `cwd` does not exist, the run ends `failed` with a message that names the folder.
-- The login check runs the agent's own status command in the job's `cwd` with the run environment, for at most 30 seconds. It makes no model call. jugi reads one stream of the command and discards the other. For Claude Code, it reads `loggedIn` from what `claude auth status --json` prints on standard output. For Codex, it reads the line `Not logged in`, or a line that starts with `Logged in`, from what `codex login status` prints on standard error. jugi keeps nothing else of that output, because the output names the account. A check that gives no answer, such as an unknown command or a check that runs out of time, does not block the run.
+- The login check runs the agent's own status command in the job's `cwd` with the run environment, for at most 30 seconds. It makes no model call. jugi reads one stream of the command and discards the other. For Claude Code, it reads `loggedIn` from what `claude auth status --json` prints on standard output. For Codex, it reads the line `Not logged in`, or a line that starts with `Logged in`, from what `codex login status` prints on standard error. jugi keeps nothing else of that output, because the output names the account. A check that gives no answer, such as an unknown command or a check that runs out of time, does not block the run. A command job has no login check.
 - The precheck runs as `/bin/sh -c <precheck>` in the job's `cwd` with the run environment, for at most 2 minutes. Its output goes to `precheck.log`.
 
 ### The agent
 
 The agent starts in a session of its own, in the job's `cwd`, with the run environment. The prompt goes to its standard input. Its standard output goes to `events.jsonl` and its standard error to `stderr.log`.
+
+The command of a command job starts the same way, as `/bin/sh -c <command>`, with standard input at `/dev/null`. `/bin/sh` reads no startup file, so the aliases and functions of the user's shell are not there, while its exported variables are. The command's standard output and standard error both go to [`output.log`](#runsjob-idrun-idoutputlog). The time limit, the signals, and the process group below hold for it as for an agent.
 
 When the run lasts longer than `timeoutMinutes`, jugi sends SIGTERM to the agent's process group, waits 5 seconds, and sends SIGKILL to whatever is left. The run ends `timedOut`. When `jugi run` gets SIGINT, SIGTERM, or SIGHUP, it stops the group the same way, and the run ends `failed` with the message `interrupted`. In both cases, the run ends `blocked` instead when the agent's last result already reported a block, as [Outcome](#outcome) describes. Ctrl-C in a terminal sends SIGINT to `jugi run` alone, because the agent is in another session. A login check or a precheck that runs out of time is stopped the same way. Each limit holds whether the process closes its output, never writes, or writes without end.
 
@@ -428,7 +439,7 @@ A process that leaves the agent's process group is out of jugi's reach at the ti
 
 When jugi itself cannot go on, for example because it cannot create a file in the run folder, it prints an error that names the file and exits `1`.
 
-`jugi run --dry-run` reads the run environment, finds the agent, and checks its login, then prints the command it would start. It writes nothing. It exits `0` when the agent would start, with the code the run would end with when it would end before the agent starts, and `3` when nothing would run. When the run would end on a block, the error is the block's detail followed by its `fix`, as `jugi run` prints them. The dry run stops before the precheck, so the only block it can end on is the agent's login.
+`jugi run --dry-run` reads the run environment, finds the agent, and checks its login, then prints the command it would start. It writes nothing. It exits `0` when the agent would start, with the code the run would end with when it would end before the agent starts, and `3` when nothing would run. When the run would end on a block, the error is the block's detail followed by its `fix`, as `jugi run` prints them. The dry run stops before the precheck, so the only block it can end on is the agent's login. For a command job, the dry run reads the run environment and checks the working folder, then prints the `/bin/sh -c` command.
 
 ## scheduler/
 

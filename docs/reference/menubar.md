@@ -120,10 +120,10 @@ The form cannot show some values: a working folder that holds a line break, an e
 | --- | --- |
 | Name | Shown in the menu. |
 | ID | For a new job, it follows the name, in lowercase with hyphens, until the person types an ID. A name without the letters a to z or digits, such as a Korean one, gives no ID, and saving then asks for one. A job's ID cannot change, so the edit form shows it greyed out. |
-| Agent, Model, Effort | An empty model and the effort **Default** leave the choice to the agent. Effort offers the values the agent's adapter knows. |
+| Agent, Model, Effort | An empty model and the effort **Default** leave the choice to the agent. Effort offers the values the agent's adapter knows. Agent also offers `command` for a new job, which makes a command job. A job keeps its kind, so the edit form offers only the agents for an agent job and only `command` for a command job. A command job has no Model, Effort, Permission, or Extra arguments, and the form hides them. A save leaves them out, also when the person typed them before choosing `command`. |
 | Repeats | Every hour, Every day, Weekdays, or Custom. Every day and Weekdays take a time as `HH:MM`, and Custom takes a cron expression. The next run appears under the schedule, or the parser's message when the schedule is wrong. A job opens as the preset that fires at the same times as its schedule, and as Custom otherwise. |
 | Working folder | Typed, or picked with **Choose…**. A leading `~` is the home folder. It is saved as `jugi add --cwd` saves it: without `.` and `..`, a slash at the end, or a leading `/private` where the rest of the path exists, so `/private/tmp/notes/` is saved as `/tmp/notes` when that folder exists. Spaces at either end are kept, and only line breaks at the ends are dropped. |
-| Prompt | Several lines. |
+| Prompt | Several lines. A command job has a Command field in its place, in a fixed-width font, with a line that says that `/bin/sh` runs it with the environment variables of the login shell but without its aliases and functions. |
 | Advanced | Collapsed at first: precheck command, time limit (minutes), catch-up window (minutes), days of history, days of logs, permission, environment as one `KEY=VALUE` per line, and extra arguments one per line. |
 
 ## Settings

@@ -1,17 +1,17 @@
 # jugi user guide
 
-jugi runs Claude Code and Codex on a schedule on your Mac and shows the state of each job in the menu bar. This guide shows how to install jugi, add a job, and read the menu bar. It also shows how to fix a blocked run, find what a run did, change the settings, and remove jugi. It assumes no programming knowledge and explains each term where the term first appears.
+jugi runs Claude Code, Codex, and shell commands on a schedule on your Mac and shows the state of each job in the menu bar. This guide shows how to install jugi, add a job, and read the menu bar. It also shows how to fix a blocked run, find what a run did, change the settings, and remove jugi. It assumes no programming knowledge and explains each term where the term first appears.
 
 jugi is pre-release. This guide describes version `0.1.0-beta.1`, which you build from its source. For details that the guide leaves out, see the reference pages: [Files](reference/files.md), [Scheduler](reference/scheduler.md), and [Menu bar app](reference/menubar.md).
 
 ## What jugi does
 
-jugi starts an agent at the times that you choose, and nobody has to sit at the Mac for it. This guide uses four words for that work:
+jugi starts an agent at the times that you choose, and nobody has to sit at the Mac for it. It can also start a shell command, such as a script. This guide uses four words for that work:
 
 - An *agent* is a program that works on your files by following written instructions. jugi runs two agents, Claude Code and Codex.
 - A *prompt* is the written instructions that you give an agent.
-- A *job* is work that jugi repeats. A job has a prompt, a schedule, an agent, and a folder that the agent works in.
-- A *run* is one time that jugi starts the agent for a job.
+- A *job* is work that jugi repeats. A job has a prompt, a schedule, an agent, and a folder that the agent works in. A *command job* has a shell command in place of the agent and the prompt.
+- A *run* is one time that jugi starts the agent or the command of a job.
 
 jugi has two parts:
 
@@ -22,14 +22,14 @@ Both parts read the same files, so a job that you add in one part shows in the o
 
 A run can stop because it needs you, for example when a login expired. jugi calls such a run *blocked*. jugi then holds the job, marks it in the menu bar, and posts a notification. After you fix the cause and a new run succeeds, the job runs on its schedule again.
 
-jugi starts the agent under your account while nobody watches, and it keeps what the agent printed. Before a job handles a key, a token, or another secret, read [What jugi runs and what it keeps](#what-jugi-runs-and-what-it-keeps).
+jugi starts the agent or the command under your account while nobody watches, and it keeps what they printed. Before a job handles a key, a token, or another secret, read [What jugi runs and what it keeps](#what-jugi-runs-and-what-it-keeps).
 
 ## Before you install
 
 You need three things:
 
 - A Mac with macOS 14 or later.
-- Claude Code or Codex, installed and logged in. jugi starts the agent with the command that you type in Terminal, `claude` or `codex`. To log in, run `claude auth login` or `codex login`.
+- Claude Code or Codex, installed and logged in, for jobs that run an agent. jugi starts the agent with the command that you type in Terminal, `claude` or `codex`. To log in, run `claude auth login` or `codex login`.
 - Apple's developer tools, because jugi has no build to download and you build it yourself. Xcode 16 or later has them, and so do the Command Line Tools for Xcode 16 or later.
 
 Terminal is in the Utilities folder of your Applications folder. If you have no developer tools, run this command in Terminal. macOS then opens a window that offers to install the Command Line Tools.
@@ -126,10 +126,10 @@ This example adds a job that writes a short report at 09:00 on every weekday. Ad
    | --- | --- |
    | **Name** | The name that the panel shows, such as `Daily report`. |
    | **ID** | A short name for the job in commands and in folder names. jugi makes it from the name, such as `daily-report`. If the name has no letters from a to z and no digits, such as a name in Korean, type an ID yourself. You cannot change the ID later. |
-   | **Agent** | `claude` for Claude Code, or `codex` for Codex. |
+   | **Agent** | `claude` for Claude Code, or `codex` for Codex. `command` runs a shell command instead, as [Run a shell command](#run-a-shell-command) describes. |
    | **Model** and **Effort** | Leave both as they are, and the agent uses its own choice. Otherwise, type a model name that the agent knows, and choose an effort level. |
    | **Repeats** | **Every hour**, **Every day**, **Weekdays**, or **Custom**. For every day and for weekdays, type the **Time** on a 24-hour clock, such as `09:00`. **Custom** takes a cron expression, which [Add a job in Terminal](#add-a-job-in-terminal) explains. The form shows the next run under the schedule. |
-   | **Working folder** | The folder that the agent works in. Click **Choose…** to pick it. |
+   | **Working folder** | The folder that the job runs in. Click **Choose…** to pick it. |
    | **Prompt** | What the agent must do. |
 
 4. Click **Save**. The job appears in the panel with a line such as `Next run tomorrow 09:00 · Not run yet`.
@@ -157,6 +157,7 @@ Added daily-report. It runs next at Mon 2026-12-14 09:00.
 | `--model`, `--effort` | The model and the effort level of the agent. Without them, the agent uses its own choice. |
 | `--cwd` | The working folder. Without it, the job works in the folder where you ran the command. |
 | `--prompt`, `--prompt-file` | The prompt as text, or the path of a file that holds the prompt. |
+| `--command` | A shell command to run in place of an agent and a prompt. See [Run a shell command](#run-a-shell-command). |
 
 A cron expression has five fields: minute, hour, day of the month, month, and day of the week. For example, `30 18 * * 5` is 18:30 on every Friday. [Schedule](reference/files.md#schedule) describes the fields. `jugi add --help` lists every option.
 
@@ -188,7 +189,7 @@ A first run can also end as blocked, when the agent needs an approval that nobod
 
 Nobody watches a run, so the agent cannot ask you a question, and you cannot approve an action. Say in the prompt what to read, what to do, and where to put the result.
 
-jugi adds an instruction of its own to every run. The instruction tells the agent to stop and report when it lacks a login or an approval, and to end with a short summary. jugi shows that summary as the result of the run.
+jugi adds an instruction of its own to every run of an agent. The instruction tells the agent to stop and report when it lacks a login or an approval, and to end with a short summary. jugi shows that summary as the result of the run.
 
 ### Choose what the agent may do
 
@@ -200,6 +201,28 @@ Each agent has a setting for what it may do without your approval. In a run, nob
 | Codex | Its sandbox mode | `read-only`, `workspace-write`, `danger-full-access` |
 
 Without a value, the agent keeps its own setting. A new job has no value, so its first run ends as blocked if the agent needs an approval under that setting. The documentation of each agent says what each value allows. A wider value lets the agent change more without asking, so choose the narrowest value that lets the job finish. [Fix a blocked run](#fix-a-blocked-run) shows how to allow one refused action.
+
+### Run a shell command
+
+A job can run a shell command in place of an agent, such as a script that writes a report. Give the command with `--command` in place of the prompt:
+
+```sh
+jugi add cost-report --name "Cost report" --daily 07:00 --cwd ~/reports --command "python3 cost_report.py --post"
+```
+
+In the form, choose `command` as the **Agent**, and type the command in the **Command** field, which takes the place of the prompt.
+
+jugi runs the command with `/bin/sh` in the working folder of the job. The command gets the environment variables of your login shell and the variables of the job, as an agent does. It does not get the aliases and functions of your shell, because `/bin/sh` does not read the startup files of your shell. Write each program by its name or its full path, or put the work in a script.
+
+A run succeeds when the command ends with exit code 0, which is how a command says that it worked. The last line that the command printed becomes the summary of the run. Any other exit code ends the run as failed, and the last lines that the command printed say why. `jugi logs cost-report` prints everything that the command printed, its error messages included, in the order that it printed them.
+
+Give a command job a precheck for what it needs, such as a login that expires. When the precheck fails, the command does not start, and the run ends as blocked. jugi then holds the job, as it does for an agent, until you fix the cause and a run succeeds. For example, `aws sts get-caller-identity` fails while the AWS login has expired:
+
+```sh
+jugi edit cost-report --precheck "aws sts get-caller-identity"
+```
+
+A command job has a schedule, a time limit, runs, and a row in the menu bar, as any job has. It has no model, effort, permission, extra arguments, or conversation to open. A job keeps its kind, so to turn a command job into one that runs an agent, delete it and add it again.
 
 ## How runs happen
 
@@ -231,7 +254,7 @@ jugi has no button that stops a run before its time limit. A run that you starte
 
 ### The precheck
 
-A *precheck* is a command that jugi runs before it starts the agent. When the command fails, the agent does not start, and the run ends as blocked. Use a precheck to test what the job depends on. For example, `gh auth status` fails while the GitHub CLI is not logged in, so this command makes it the precheck of a job with the ID `pr-summary`:
+A *precheck* is a command that jugi runs before it starts the agent or the command of the job. When the precheck fails, neither starts, and the run ends as blocked. Use a precheck to test what the job depends on. For example, `gh auth status` fails while the GitHub CLI is not logged in, so this command makes it the precheck of a job with the ID `pr-summary`:
 
 ```sh
 jugi edit pr-summary --precheck "gh auth status"
@@ -245,20 +268,22 @@ This part says what a run can reach on your Mac and what jugi writes down about 
 
 Know these four things about a run:
 
-- The agent works under your account, with nobody to approve what it does. jugi adds no limit of its own to what the agent can read or change. What the agent may do without approval is its own setting, which [Choose what the agent may do](#choose-what-the-agent-may-do) describes.
-- Every run gets the *environment variables* that your shell exports. An environment variable is a named value that a program reads, and many tools take a key or a token from one. Before a run, jugi starts your shell, and the shell reads its startup files, such as `~/.zshrc`, as it does when a Terminal window opens. jugi hands every variable that the shell then exports to the agent, apart from four that only describe the shell. A key that a startup file exports is therefore in the agent's reach in every run. [Run environment](reference/files.md#run-environment) lists the steps.
+- The agent works under your account, with nobody to approve what it does. jugi adds no limit of its own to what the agent can read or change. What the agent may do without approval is its own setting, which [Choose what the agent may do](#choose-what-the-agent-may-do) describes. The command of a command job works under your account too, and nothing asks for approval.
+- Every run gets the *environment variables* that your shell exports. An environment variable is a named value that a program reads, and many tools take a key or a token from one. Before a run, jugi starts your shell, and the shell reads its startup files, such as `~/.zshrc`, as it does when a Terminal window opens. jugi hands every variable that the shell then exports to the agent or the command, apart from four that only describe the shell. A key that a startup file exports is therefore in reach in every run. [Run environment](reference/files.md#run-environment) lists the steps.
 - A job can set variables of its own and add options to the command of the agent. In the form, they are **Environment** and **Extra arguments** under **Advanced**. In Terminal, they are `--env` and `--extra-arg`.
 - The precheck of a job is a line of shell. jugi runs it with `/bin/sh` in the working folder of the job, with the same variables as the agent.
 
 jugi writes these things down, in files that it creates for your account alone to read:
 
 - The [`job.json`](reference/files.md#jobsjob-idjobjson) of a job holds its settings, with the values of its variables and its extra options as you typed them.
-- The `command.json` of each run holds the command of the agent with every option. Of the job's variables, it holds the names and not the values.
-- The `events.jsonl` of each run holds everything that the agent printed. That includes each command that it ran, each file that it read or wrote, and what came back. A secret that the agent reads ends up in that file.
+- The `command.json` of each run holds the command of the agent with every option, or the command of a command job. Of the job's variables, it holds the names and not the values.
+- The `events.jsonl` of each run holds everything that the agent printed. That includes each command that it ran, each file that it read or wrote, and what came back. A secret that the agent reads ends up in that file. For a command job, `output.log` holds everything that the command printed.
 
 Keep a secret out of the extra options. They are in `job.json` and in `command.json`, and they go further. macOS shows the options of a running program to every user of the Mac, in the list that `ps` prints. The fix that jugi writes for a blocked Codex run can also repeat them in the `run.json` of the run. If a job needs a secret of its own, make it a variable of the job. The agent gets a variable in its environment and not among its options, so other users do not see its value. jugi writes the value to `job.json` and to no file of a run.
 
-jugi deletes `command.json` and `events.jsonl` with the other logs of a run after 7 days, and the `run.json` of the run after 30 days. The tick does the deleting, so jugi deletes nothing while automatic runs are off. [Where jugi keeps runs, and for how long](#where-jugi-keeps-runs-and-for-how-long) says which runs stay longer and how to change the two numbers. The agents keep records of their own, which jugi never deletes.
+Keep a secret out of the command of a command job for the same reasons. The command is in the job's `prompt.md` and in `command.json`, and `ps` shows it while it runs. Make the secret a variable of the job, and the command finds it in its environment.
+
+jugi deletes `command.json`, `events.jsonl`, and `output.log` with the other logs of a run after 7 days, and the `run.json` of the run after 30 days. The tick does the deleting, so jugi deletes nothing while automatic runs are off. [Where jugi keeps runs, and for how long](#where-jugi-keeps-runs-and-for-how-long) says which runs stay longer and how to change the two numbers. The agents keep records of their own, which jugi never deletes.
 
 To report a security problem in jugi, see [SECURITY.md](../SECURITY.md).
 
@@ -400,7 +425,7 @@ RUN                    TRIGGER  STARTED               TOOK    OUTCOME
 An outcome that ends in … is cut short. Run jugi logs daily-report <run> to read it in full.
 ```
 
-The trigger is `manual` for a run that you started, and `scheduled` for a run that started at a scheduled time. `jugi logs` prints what the agent did in the newest run. To print another run, add its ID from the first column.
+The trigger is `manual` for a run that you started, and `scheduled` for a run that started at a scheduled time. `jugi logs` prints what the agent did in the newest run, or what the command of a command job printed. To print another run, add its ID from the first column.
 
 ```sh
 jugi logs daily-report
@@ -430,14 +455,15 @@ jugi keeps everything in the folder `~/.jugi`, where `~` is your home folder. Ea
 | File | What it holds |
 | --- | --- |
 | `run.json` | The record of the run: when it started and ended, how it ended, and the summary. |
-| `command.json` | The command with which jugi started the agent. |
+| `command.json` | The command with which jugi started the agent or the command of a command job. |
 | `events.jsonl` | What the agent did, as the agent wrote it. |
 | `stderr.log` | The error messages of the agent. |
+| `output.log` | Everything that the command of a command job printed, its error messages included. |
 | `precheck.log` | What the precheck printed. |
 
 Once a day, jugi deletes what is old:
 
-- After 7 days, it deletes the logs of a run, which are all its files except `run.json`. `jugi logs` can then no longer print what the agent did.
+- After 7 days, it deletes the logs of a run, which are all its files except `run.json`. `jugi logs` can then no longer print what the run did.
 - After 30 days, it deletes the run. `jugi runs` and `jugi stats` then no longer count it.
 
 **Keep logs (days)** and **Keep history (days)** under **Advanced** in the form change the two numbers for a job. jugi keeps the last run of a job, whatever its age. It also keeps the logs of the run that a job needs attention for. The tick does the deleting, so jugi deletes nothing while automatic runs are off.
@@ -458,7 +484,7 @@ To change a job in the menu bar, choose **Edit…** in the menu of its row. The 
 | **Keep history (days)** | How long jugi keeps a run | `--history-days` |
 | **Keep logs (days)** | How long jugi keeps the logs of a run | `--log-days` |
 | **Permission** | [What the agent may do](#choose-what-the-agent-may-do) | `--permission` |
-| **Environment** | Variables that the job sets for the agent, one `KEY=VALUE` on each line | `--env` |
+| **Environment** | Variables that the job sets for the agent or the command, one `KEY=VALUE` on each line | `--env` |
 | **Extra arguments** | More options for the command of the agent, one on each line. Keep a secret out of them, as [What jugi runs and what it keeps](#what-jugi-runs-and-what-it-keeps) explains. | `--extra-arg` |
 
 In Terminal, `jugi edit` takes the options of `jugi add`:
@@ -510,6 +536,7 @@ jugi doctor
 ```text
 ok  scheduler    launchd runs /Applications/Jugi.app/Contents/MacOS/jugi tick every minute. The last tick was at Fri 2026-12-11 14:33.
 ok  environment  Runs read the environment of your login shell with /bin/zsh -l -i.
+ok  command      cost-report: would start /bin/sh. A command job has no login to check.
 ok  claude       daily-report, pr-summary: would start /Users/you/.local/bin/claude, whose login check does not say it is logged out.
 ok  jobs         No job needs attention.
 ```
