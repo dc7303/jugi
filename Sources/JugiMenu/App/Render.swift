@@ -67,6 +67,13 @@ func render(to folder: URL, setup: AppSetup) throws -> [URL] {
     }
     try draw("form-new.png", size: FormWindow.size, formView(JobForm(), advanced: false, setup: setup))
     let tall = NSSize(width: FormWindow.size.width, height: 1000)
+    // A new command job, with Advanced open to show which fields of an agent it hides.
+    var command = JobForm()
+    command.name = "Cost report"
+    command.agent = .command
+    command.cwd = setup.store.home.path
+    command.command = "python3 scripts/cost_report.py --post"
+    try draw("form-new-command.png", size: tall, formView(command, advanced: true, setup: setup))
     // The form after a save that failed, with each kind of message it shows.
     func drawRefused(_ name: String, size: NSSize = FormWindow.size, _ form: JobForm, advanced: Bool = false) throws {
         do throws(FormError) {

@@ -64,13 +64,12 @@ struct JobFormView: View {
                         .disabled(form.editing != nil)
                     problem(.id)
                     Picker("Agent", selection: $form.agent) {
-                        ForEach(Agent.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        ForEach(form.agentChoices, id: \.self) { Text($0.rawValue).tag($0) }
                     }
-                    if let note = form.agentNote {
-                        Text(note).font(.caption).foregroundStyle(.secondary)
+                    if form.runsAgent {
+                        TextField("Model", text: $form.model, prompt: Text("Default"))
+                        choicePicker("Effort", selection: $form.effort, choices: form.effortChoices)
                     }
-                    TextField("Model", text: $form.model, prompt: Text("Default"))
-                    choicePicker("Effort", selection: $form.effort, choices: form.effortChoices)
                 }
                 Section {
                     Picker("Repeats", selection: $form.repeats) {
@@ -94,7 +93,7 @@ struct JobFormView: View {
                 Section {
                     LabeledContent("Working folder") {
                         HStack {
-                            TextField("Working folder", text: $form.cwd, prompt: Text("Folder the agent works in"))
+                            TextField("Working folder", text: $form.cwd, prompt: Text("Folder the job runs in"))
                                 .labelsHidden()
                                 .truncationMode(.head)
                             Button("Choose…", action: chooseFolder)
@@ -104,12 +103,26 @@ struct JobFormView: View {
                     kept(.cwd)
                     problem(.cwd)
                 }
-                Section("Prompt") {
-                    TextEditor(text: $form.prompt)
-                        .font(.body)
-                        .frame(minHeight: 110)
-                        .accessibilityLabel("Prompt")
-                    problem(.prompt)
+                if form.runsAgent {
+                    Section("Prompt") {
+                        TextEditor(text: $form.prompt)
+                            .font(.body)
+                            .frame(minHeight: 110)
+                            .accessibilityLabel("Prompt")
+                        problem(.prompt)
+                    }
+                } else {
+                    Section("Command") {
+                        TextEditor(text: $form.command)
+                            .font(.body.monospaced())
+                            .frame(minHeight: 110)
+                            .accessibilityLabel("Command")
+                        Text("/bin/sh runs it in the working folder with the environment variables of your login shell, without its aliases and functions.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        problem(.command)
+                    }
                 }
                 Section {
                     DisclosureGroup("Advanced", isExpanded: $advanced) {
@@ -122,13 +135,17 @@ struct JobFormView: View {
                         problem(.historyDays)
                         TextField("Keep logs (days)", text: $form.logDays)
                         problem(.logDays)
-                        choicePicker("Permission", selection: $form.permission, choices: form.permissionChoices)
+                        if form.runsAgent {
+                            choicePicker("Permission", selection: $form.permission, choices: form.permissionChoices)
+                        }
                         lines("Environment", text: $form.env, hint: "One KEY=VALUE per line")
                         kept(.env)
                         problem(.env)
-                        lines("Extra arguments", text: $form.extraArgs, hint: "One argument per line")
-                            .disabled(form.kept.extraArgs)
-                        kept(.extraArgs)
+                        if form.runsAgent {
+                            lines("Extra arguments", text: $form.extraArgs, hint: "One argument per line")
+                                .disabled(form.kept.extraArgs)
+                            kept(.extraArgs)
+                        }
                     }
                 }
                 if let error, error.field == nil {

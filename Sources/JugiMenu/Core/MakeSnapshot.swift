@@ -15,7 +15,7 @@ public func makeSnapshot(_ state: MenuState, now: Date, calendar: Calendar, open
         notice: state.scheduler.flatMap { notice($0, now: now, words: words) },
         rows: rows,
         problems: state.problems,
-        emptyMessage: rows.isEmpty && state.problems.isEmpty ? "No jobs yet. Add a job to have an agent run it on a schedule." : nil,
+        emptyMessage: rows.isEmpty && state.problems.isEmpty ? "No jobs yet. Add a job to run an agent or a shell command on a schedule." : nil,
         terminals: state.terminals
     )
 }
