@@ -1,0 +1,213 @@
+import JugiCore
+
+public struct Snapshot: Equatable, Sendable {
+    public var look: IconLook
+    public var notice: Notice?
+    public var rows: [Row]
+    public var problems: [String]
+    public var emptyMessage: String?
+    public var terminals: Terminals
+
+    public init(look: IconLook, notice: Notice?, rows: [Row], problems: [String], emptyMessage: String?, terminals: Terminals) {
+        self.look = look
+        self.notice = notice
+        self.rows = rows
+        self.problems = problems
+        self.emptyMessage = emptyMessage
+        self.terminals = terminals
+    }
+}
+
+public enum IconLook: String, CaseIterable, Sendable {
+    case normal
+    case running
+    case attention
+}
+
+public struct Notice: Equatable, Sendable {
+    public enum Kind: String, Sendable {
+        case off
+        case broken
+    }
+
+    public var kind: Kind
+    public var title: String
+    public var lines: [String]
+    /// The fixes of `jugi scheduler status` that the action does not carry out, in its words.
+    public var fix: String?
+    /// The button that runs `jugi scheduler on`, when that fixes a problem.
+    public var actionTitle: String?
+
+    public init(kind: Kind, title: String, lines: [String], fix: String? = nil, actionTitle: String?) {
+        self.kind = kind
+        self.title = title
+        self.lines = lines
+        self.fix = fix
+        self.actionTitle = actionTitle
+    }
+}
+
+public struct Row: Identifiable, Equatable, Sendable {
+    public var id: JobID
+    public var name: String
+    public var mark: Mark
+    public var line: String
+    public var block: BlockText?
+    /// What went wrong in the last run that `line` names. A job that needs attention has `block` instead.
+    public var lastRun: LastRunText?
+    public var newestRunNotSkipped: RunID?
+    public var newestRunWithSession: RunID?
+    public var actions: [RowAction]
+
+    public init(
+        id: JobID, name: String, mark: Mark, line: String, block: BlockText?, newestRunNotSkipped: RunID?,
+        newestRunWithSession: RunID?, actions: [RowAction], lastRun: LastRunText? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.mark = mark
+        self.line = line
+        self.block = block
+        self.lastRun = lastRun
+        self.newestRunNotSkipped = newestRunNotSkipped
+        self.newestRunWithSession = newestRunWithSession
+        self.actions = actions
+    }
+}
+
+/// The box that Show what went wrong opens in a row.
+public struct LastRunText: Equatable, Sendable {
+    public var text: BlockText
+    /// When the run ended, or when it started for a run that ended without a result.
+    public var time: String
+    /// Whether the row's Open last conversation and Show last run in Finder act on this run.
+    public var offersConversation: Bool
+    public var offersFolder: Bool
+    public var isOpen: Bool
+
+    public init(text: BlockText, time: String, offersConversation: Bool = false, offersFolder: Bool = false, isOpen: Bool = false) {
+        self.text = text
+        self.time = time
+        self.offersConversation = offersConversation
+        self.offersFolder = offersFolder
+        self.isOpen = isOpen
+    }
+}
+
+public enum Mark: String, CaseIterable, Sendable {
+    case attention
+    case running
+    case idle
+    case paused
+}
+
+public struct BlockText: Equatable, Sendable {
+    public var headline: String
+    public var explanation: String
+    /// What jugi says to change so that the next run gets past the block, as `jugi show` prints it after the explanation.
+    public var fix: String?
+    /// The precheck command that the open row shows, when a precheck blocked the job: the one that ran, or, when the
+    /// run's record does not hold that one whole, the one in the job's settings now, which `commandIsCurrent` says.
+    public var command: String?
+    public var commandIsCurrent: Bool
+    public var run: RunID
+
+    public init(
+        headline: String, explanation: String, fix: String? = nil, command: String? = nil, commandIsCurrent: Bool = false, run: RunID
+    ) {
+        self.headline = headline
+        self.explanation = explanation
+        self.fix = fix
+        self.command = command
+        self.commandIsCurrent = commandIsCurrent
+        self.run = run
+    }
+}
+
+public enum RowAction: String, CaseIterable, Sendable {
+    case runNow
+    case pause
+    case resume
+    case edit
+    case openConversation
+    case copyCommand
+    case showRunFolder
+    case showWhatWentWrong
+    case hideWhatWentWrong
+    case delete
+
+    /// What the menu says, where `opener` is the name of the app that opens conversations.
+    public func title(opener: String) -> String {
+        switch self {
+        case .runNow: "Run now"
+        case .pause: "Pause"
+        case .resume: "Resume"
+        case .edit: "Edit…"
+        case .openConversation: "Open last conversation in \(opener)"
+        case .copyCommand: "Copy command to open last conversation"
+        case .showRunFolder: "Show last run in Finder"
+        case .showWhatWentWrong: "Show what went wrong"
+        case .hideWhatWentWrong: "Hide what went wrong"
+        case .delete: "Delete…"
+        }
+    }
+}
+
+extension Snapshot {
+    public var json: JSONValue {
+        .object([
+            ("look", .string(look.rawValue)),
+            ("notice", notice.map(\.json) ?? .null),
+            ("rows", .array(rows.map { $0.json(opener: terminals.opener.name) })),
+            ("problems", .array(problems.map(JSONValue.string))),
+            ("emptyMessage", .optional(emptyMessage)),
+            ("terminals", terminals.json),
+        ])
+    }
+}
+
+extension Notice {
+    var json: JSONValue {
+        .object([
+            ("kind", .string(kind.rawValue)),
+            ("title", .string(title)),
+            ("lines", .array(lines.map(JSONValue.string))),
+            ("fix", .optional(fix)),
+            ("actionTitle", .optional(actionTitle)),
+        ])
+    }
+}
+
+extension Row {
+    func json(opener: String) -> JSONValue {
+        .object([
+            ("id", .string(id.rawValue)),
+            ("name", .string(name)),
+            ("mark", .string(mark.rawValue)),
+            ("line", .string(line)),
+            ("lastRun", lastRun.map(\.json) ?? .null),
+            ("block", block.map(\.json) ?? .null),
+            ("newestRunNotSkipped", .optional(newestRunNotSkipped?.rawValue)),
+            ("newestRunWithSession", .optional(newestRunWithSession?.rawValue)),
+            ("actions", .array(actions.map { .string($0.title(opener: opener)) })),
+        ])
+    }
+}
+
+extension BlockText {
+    var json: JSONValue {
+        .object([
+            ("headline", .string(headline)), ("explanation", .string(explanation)), ("fix", .optional(fix)),
+            ("command", .optional(command)), ("commandIsCurrent", .bool(commandIsCurrent)), ("run", .string(run.rawValue)),
+        ])
+    }
+}
+
+extension LastRunText {
+    var json: JSONValue {
+        .object([
+            ("text", text.json), ("time", .string(time)), ("offersConversation", .bool(offersConversation)),
+            ("offersFolder", .bool(offersFolder)), ("open", .bool(isOpen)),
+        ])
+    }
+}
