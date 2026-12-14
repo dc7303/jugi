@@ -6,7 +6,8 @@ struct Edit: ParsableCommand {
         abstract: "Change a job.",
         discussion: """
             Takes the same options as add and changes only the ones you give. A new schedule starts the job \
-            afresh: fire times and runs before now stop counting.
+            afresh: fire times and runs before now stop counting. A job keeps its kind: --command changes the \
+            command of a command job, which takes no prompt and no option of an agent.
             """
     )
 
@@ -27,7 +28,9 @@ struct Edit: ParsableCommand {
         }
         let context = Context.current()
         let id = try JobID(id)
-        let job = try context.store.editJob(id, prompt: options.promptText(), now: context.now, calendar: context.calendar) { settings in
+        let text = try options.command ?? options.promptText()
+        let job = try context.store.editJob(id, prompt: text, now: context.now, calendar: context.calendar) { settings in
+            try options.checkKind(of: id, running: settings.agent, editOptions: clearExtraArgs ? ["--clear-extra-args"] : [])
             if clearExtraArgs { settings.extraArgs = [] }
             try options.apply(to: &settings, currentDirectory: context.currentDirectory)
             for key in unsetEnv { try settings.unsetEnv(key) }

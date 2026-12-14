@@ -7,7 +7,7 @@ struct JobOptions: ParsableArguments {
     @Option(help: "Name to show for the job. add uses the id when this is not given or is empty.")
     var name: String?
 
-    @Option(help: "Agent that runs the job: claude or codex. add uses claude when this is not given.")
+    @Option(help: "Agent that runs the job: claude or codex. add uses claude when neither this nor --command is given.")
     var agent: String?
 
     @Option(help: "Model for the agent. An empty value clears it.")
@@ -28,7 +28,7 @@ struct JobOptions: ParsableArguments {
     @Flag(help: "Run at the start of every hour.")
     var hourly = false
 
-    @Option(help: ArgumentHelp("Folder the agent works in. add uses the current folder when this is not given.", valueName: "path"))
+    @Option(help: ArgumentHelp("Folder the job runs in. add uses the current folder when this is not given.", valueName: "path"))
     var cwd: String?
 
     @Option(help: ArgumentHelp("Prompt for the agent.", valueName: "text"))
@@ -36,6 +36,12 @@ struct JobOptions: ParsableArguments {
 
     @Option(help: ArgumentHelp("File that holds the prompt. Use - to read standard input.", valueName: "path"))
     var promptFile: String?
+
+    @Option(help: ArgumentHelp(
+        "Shell command that the job runs instead of an agent. /bin/sh runs it in the job's folder with the environment of your login shell. In edit, this replaces the command of a command job.",
+        valueName: "text"
+    ))
+    var command: String?
 
     @Option(help: ArgumentHelp("Environment variable for each run. Repeat it to set more.", valueName: "KEY=VALUE"))
     var env: [String] = []
@@ -50,7 +56,7 @@ struct JobOptions: ParsableArguments {
         """)
     var permission: String?
 
-    @Option(help: ArgumentHelp("Shell command that must succeed before the agent starts. An empty value clears it.", valueName: "command"))
+    @Option(help: ArgumentHelp("Shell command that must succeed before the agent or the command starts. An empty value clears it.", valueName: "command"))
     var precheck: String?
 
     @Option(help: ArgumentHelp("Stop a run after this many minutes.", valueName: "minutes"))
@@ -82,9 +88,47 @@ struct JobOptions: ParsableArguments {
 
     var givesNothing: Bool {
         name == nil && agent == nil && model == nil && effort == nil && cron == nil && daily == nil && weekdays == nil
-            && !hourly && cwd == nil && prompt == nil && promptFile == nil && env.isEmpty && permission == nil
+            && !hourly && cwd == nil && prompt == nil && promptFile == nil && command == nil && env.isEmpty && permission == nil
             && precheck == nil && timeoutMinutes == nil && catchUpMinutes == nil && historyDays == nil && logDays == nil
             && extraArg.isEmpty && addExtraArg.isEmpty
+    }
+
+    /// For add: a command job runs no agent, so `--command` takes no prompt and no option of an agent.
+    func checkCommandJob() throws {
+        guard command != nil else { return }
+        let refused = promptOptions + agentOptions
+        guard refused.isEmpty else {
+            throw CommandError("--command makes a command job, which runs no agent, so it takes no \(orList(refused)).")
+        }
+    }
+
+    /// For edit: a job keeps its kind. A command job takes no prompt and no option of an agent, and an agent job takes
+    /// no command. `editOptions` are the options of an agent that only edit has, such as --clear-extra-args, if given.
+    func checkKind(of id: JobID, running agent: Agent, editOptions: [String]) throws {
+        guard agent == .command else {
+            guard command == nil else {
+                throw CommandError("\(id) runs \(agent.rawValue), and a job keeps its kind, so it takes no --command. To run a command, remove it with jugi rm \(id) and add it again with jugi add --command.")
+            }
+            return
+        }
+        guard promptOptions.isEmpty else {
+            throw CommandError("\(id) runs a command, which has no prompt. Change the command with --command.")
+        }
+        let refused = agentOptions + editOptions
+        guard refused.isEmpty else {
+            throw CommandError("\(id) runs a command and no agent, so it takes no \(orList(refused)).")
+        }
+    }
+
+    private var promptOptions: [String] {
+        [("--prompt", prompt != nil), ("--prompt-file", promptFile != nil)].filter { $0.1 }.map { $0.0 }
+    }
+
+    private var agentOptions: [String] {
+        [
+            ("--agent", agent != nil), ("--model", model != nil), ("--effort", effort != nil), ("--permission", permission != nil),
+            ("--extra-arg", !extraArg.isEmpty), ("--add-extra-arg", !addExtraArg.isEmpty),
+        ].filter { $0.1 }.map { $0.0 }
     }
 
     func schedule() throws -> CronSchedule? {
@@ -117,7 +161,14 @@ struct JobOptions: ParsableArguments {
     func apply(to settings: inout JobSettings, currentDirectory: URL) throws {
         if let name { settings.name = name }
         if let schedule = try schedule() { settings.schedule = schedule }
-        if let agent { settings.agent = try Agent(parsing: agent) }
+        if let agent {
+            let parsed = try Agent(parsing: agent)
+            guard parsed != .command else {
+                throw CommandError("--agent takes \(orList(Agent.agents.map(\.rawValue))). To run a shell command instead of an agent, give it with --command.")
+            }
+            settings.agent = parsed
+        }
+        if command != nil { settings.agent = .command }
         if let model { settings.model = model }
         if let effort { settings.effort = effort }
         if let cwd { settings.cwd = JobSettings.workingFolder(cwd, relativeTo: currentDirectory) }
@@ -141,4 +192,10 @@ struct JobOptions: ParsableArguments {
 
 func readStandardInput() -> String {
     String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+}
+
+/// "a", "a or b", or "a, b, or c".
+private func orList(_ items: [String]) -> String {
+    guard items.count > 2 else { return items.joined(separator: " or ") }
+    return items.dropLast().joined(separator: ", ") + ", or " + items[items.count - 1]
 }

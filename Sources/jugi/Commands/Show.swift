@@ -2,7 +2,10 @@ import ArgumentParser
 import JugiCore
 
 struct Show: ParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "Show a job, its prompt, its status, and its five newest runs.")
+    static let configuration = CommandConfiguration(
+        abstract: "Show a job, its prompt or command, its status, and its five newest runs.",
+        discussion: "In --json, prompt holds the job's prompt.md, which is the command of a command job."
+    )
 
     @Argument(help: "Id of the job.")
     var id: String
@@ -45,27 +48,32 @@ struct Show: ParsableCommand {
 
     private func printText(_ job: Job, _ prompt: String?, _ status: JobStatus?, _ runs: [RunRecord], _ context: Context) {
         let settings = job.settings
+        let runsAgent = settings.agent != .command
         print("\(job.id): \(settings.name)")
         print(status.map { statusSentence($0, of: job, context) } ?? "Status unknown, because a file needed to work it out cannot be read.")
         print()
-        print(table([
-            ["Schedule", settings.schedule.expression],
-            ["Agent", settings.agent.rawValue],
-            ["Model", settings.model ?? "(agent default)"],
-            ["Effort", settings.effort ?? "(agent default)"],
-            ["Folder", settings.cwd],
-            ["Environment", settings.env.isEmpty ? "(none)" : settings.env.keys.sorted().joined(separator: ", ")],
-            ["Permission", settings.permission ?? "(agent default)"],
-            ["Extra args", settings.extraArgs.isEmpty ? "(none)" : shellCommand(settings.extraArgs)],
+        var fields = [["Schedule", settings.schedule.expression], ["Agent", settings.agent.rawValue]]
+        if runsAgent {
+            fields.append(["Model", settings.model ?? "(agent default)"])
+            fields.append(["Effort", settings.effort ?? "(agent default)"])
+        }
+        fields.append(["Folder", settings.cwd])
+        fields.append(["Environment", settings.env.isEmpty ? "(none)" : settings.env.keys.sorted().joined(separator: ", ")])
+        if runsAgent {
+            fields.append(["Permission", settings.permission ?? "(agent default)"])
+            fields.append(["Extra args", settings.extraArgs.isEmpty ? "(none)" : shellCommand(settings.extraArgs)])
+        }
+        fields += [
             ["Precheck", settings.precheck ?? "(none)"],
             ["Timeout", "\(settings.timeoutMinutes) minutes"],
             ["Catch-up", "\(settings.catchUpMinutes) minutes"],
             ["History", "\(settings.historyDays) days"],
             ["Logs", "\(settings.logDays) days"],
             ["Armed at", localTime(job.armedAt, context.calendar)],
-        ]))
+        ]
+        print(table(fields))
         print()
-        print("Prompt:")
+        print(runsAgent ? "Prompt:" : "Command:")
         print((prompt ?? "(cannot be read)").split(separator: "\n", omittingEmptySubsequences: false).map { "  \($0)" }.joined(separator: "\n"))
         print()
         guard !runs.isEmpty else {

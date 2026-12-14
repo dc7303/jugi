@@ -4,7 +4,8 @@
 # print for a block with a fix and one without, the fix that jugi doctor prints for a block, jugi logs with and without --raw and --stderr, jugi edit
 # --add-extra-arg, a login block that an earlier build wrote, commands that cannot write their warnings or output, as
 # on a full disk, jugi add over what a removal left, jugi pause and jugi resume of several jobs, the errors of two runs
-# that fail at once in one file, jugi add and jugi edit of a Codex job that would set its sandbox mode twice, the steps
+# that fail at once in one file, what each command prints and refuses for a command job, which runs a shell command in
+# place of an agent, jugi add and jugi edit of a Codex job that would set its sandbox mode twice, the steps
 # of a Codex sandbox block and the rm, chmod, mv, jugi pause, and jugi resume that jugi gives for a home whose path a
 # shell would split pasted into sh, bash, and zsh, and the messages of the scheduler commands, those for a home on a
 # disk mounted read-only and for a home whose scheduler folder links onto a full disk among them. Fake agents stand in
@@ -529,6 +530,105 @@ code=$?
 check "jugi run --dry-run of a job whose working folder is gone exits 1" is_equal "$code" 1
 check "its error is the failure's message alone" is_equal "$(cat "$work/err")" \
     "Error: The run would end before the agent starts: failed: The working folder $(resolved "$work")/gone does not exist. Create it, or choose another one with jugi edit --cwd."
+
+# A command job runs a shell command in place of an agent, and everything the command prints goes to output.log in the
+# order written. jugi run, jugi show, jugi list, jugi logs, and jugi run --dry-run print the command and what it printed.
+# The options that only an agent takes are refused, a prompt is refused for --command, and a job keeps its kind.
+command_text="echo 'Reading the costs.'; echo 'warning: one account answered slowly' >&2; echo 'Posted the cost report.'"
+check "jugi add --command exits 0" quiet "$jugi" add command-job --hourly --cwd "$work/cwd" --command "$command_text"
+"$jugi" run command-job >"$work/command-run.out" 2>>"$work/output.log"
+code=$?
+check "jugi run of a command that exits 0 exits 0" is_equal "$code" 0
+check "its Running line names /bin/sh" grep -q "^Running command-job with /bin/sh as run " "$work/command-run.out"
+check "and its outcome is the last line that the command printed" \
+    has "$work/command-run.out" ": Posted the cost report. See what it did with jugi logs command-job."
+run=$(sed -n 's/^Running command-job with \/bin\/sh as run \(.*\)\.$/\1/p' "$work/command-run.out")
+"$jugi" logs command-job >"$work/command-logs.out" 2>>"$work/output.log"
+check "jugi logs of a command job prints what it printed, its error output in place" is_equal "$(sed 1,2d "$work/command-logs.out")" \
+    "$(printf 'Reading the costs.\nwarning: one account answered slowly\nPosted the cost report.')"
+"$jugi" logs command-job --raw >"$work/raw.out" 2>>"$work/output.log"
+check "jugi logs --raw of a command job prints output.log byte for byte" cmp -s "$work/raw.out" "$JUGI_HOME/runs/command-job/$run/output.log"
+"$jugi" logs command-job --stderr >/dev/null 2>"$work/err"
+code=$?
+check "jugi logs --stderr of a command job exits 1" is_equal "$code" 1
+check "and says where the error output went" has "$work/err" \
+    "Error: A command's error output goes to output.log with the rest of what it prints, in the order written. See it with jugi logs command-job $run."
+"$jugi" show command-job >"$work/command-show.out" 2>>"$work/output.log"
+check "jugi show of a command job prints its command under Command" grep -qx "Command:" "$work/command-show.out"
+check "and the command itself" grep -qxF "  $command_text" "$work/command-show.out"
+check "and no prompt and no setting of an agent" \
+    sh -c '! grep -qE "^(Prompt:|Model |Effort |Permission |Extra args )" "$1"' sh "$work/command-show.out"
+"$jugi" list --json >"$work/list.json" 2>>"$work/output.log"
+check "jugi list --json gives the job command as its agent" is_equal "$(job_field "$work/list.json" command-job agent)" command
+"$jugi" list >"$work/list.out" 2>>"$work/output.log"
+check "jugi list shows command where it shows the agent" grep -qE "^command-job .* command$" "$work/list.out"
+"$jugi" run command-job --dry-run >"$work/dry.out" 2>>"$work/output.log"
+check "jugi run --dry-run of a command job prints the command that /bin/sh runs" grep -q "^/bin/sh -c " "$work/dry.out"
+check "and that nothing goes on standard input" has "$work/dry.out" "Nothing goes on standard input. The environment comes from "
+"$jugi" stats command-job >"$work/stats.out" 2>>"$work/output.log"
+check "jugi stats of a command job counts its run" grep -qE "^Runs +1: 1 succeeded" "$work/stats.out"
+check "and says that a command reports no tokens" grep -qE "^Tokens +none: a command reports no tokens$" "$work/stats.out"
+check "and no cost" grep -qE "^Cost +none: a command reports no cost$" "$work/stats.out"
+"$jugi" open command-job --print >/dev/null 2>"$work/err"
+check "jugi open of a command job says that it has no conversation" has "$work/err" \
+    "Error: command-job runs a command, which has no conversation to continue. See what it printed with jugi logs command-job."
+
+quiet "$jugi" add failing-command --hourly --cwd "$work/cwd" \
+    --command "echo 'Reading the costs.'; echo 'aws: the SSO session has expired' >&2; exit 3"
+"$jugi" run failing-command >"$work/command-run.out" 2>>"$work/output.log"
+code=$?
+check "jugi run of a command that exits 3 exits 1" is_equal "$code" 1
+check "its outcome names the code" has "$work/command-run.out" "Failed with exit code 3 in "
+check "and gives the last lines, then the command that prints the rest" has "$work/command-run.out" \
+    ": Reading the costs. / aws: the SSO session has expired. See what it printed with jugi logs failing-command "
+
+quiet "$jugi" add blocked-command --hourly --cwd "$work/cwd" --command "touch '$work/cwd/ran'" \
+    --precheck "echo 'The AWS login has expired.' >&2; exit 1"
+"$jugi" run blocked-command >"$work/command-run.out" 2>>"$work/output.log"
+code=$?
+check "jugi run of a command job whose precheck fails exits 2" is_equal "$code" 2
+check "and says what the precheck printed" has "$work/command-run.out" \
+    "(precheck): The AWS login has expired. Fix that, then run jugi run blocked-command."
+check "and the command did not run" test ! -e "$work/cwd/ran"
+"$jugi" list --json >"$work/list.json" 2>>"$work/output.log"
+check "and the job needs attention" is_equal "$(job_field "$work/list.json" blocked-command status.kind)" needsAttention
+"$jugi" logs blocked-command >"$work/command-logs.out" 2>>"$work/output.log"
+check "jugi logs of that run says that the command did not start" has "$work/command-logs.out" "The command did not start in this run."
+check "and shows what the precheck printed" has "$work/command-logs.out" "The AWS login has expired."
+
+"$jugi" add refused --hourly --cwd "$work/cwd" --command true --prompt "Say hello." --model haiku >/dev/null 2>"$work/err"
+code=$?
+check "jugi add --command with a prompt and a model exits 1" is_equal "$code" 1
+check "and names both" has "$work/err" "Error: --command makes a command job, which runs no agent, so it takes no --prompt or --model."
+"$jugi" add refused --hourly --cwd "$work/cwd" --agent command --prompt "Say hello." >/dev/null 2>"$work/err"
+code=$?
+check "jugi add --agent command exits 1" is_equal "$code" 1
+check "and points at --command" has "$work/err" \
+    "Error: --agent takes claude or codex. To run a shell command instead of an agent, give it with --command."
+"$jugi" list >"$work/list.out" 2>>"$work/output.log"
+check "and neither adds a job" lacks "$work/list.out" "refused"
+"$jugi" edit command-job --prompt "Say hello." >/dev/null 2>"$work/err"
+check "jugi edit --prompt of a command job points at --command" has "$work/err" \
+    "Error: command-job runs a command, which has no prompt. Change the command with --command."
+"$jugi" edit command-job --effort low --clear-extra-args >/dev/null 2>"$work/err"
+check "jugi edit of a command job refuses the options of an agent" has "$work/err" \
+    "Error: command-job runs a command and no agent, so it takes no --effort or --clear-extra-args."
+"$jugi" edit done-job --command true >/dev/null 2>"$work/err"
+check "jugi edit --command of an agent job says that a job keeps its kind" has "$work/err" \
+    "Error: done-job runs claude, and a job keeps its kind, so it takes no --command. To run a command, remove it with jugi rm done-job and add it again with jugi add --command."
+"$jugi" show done-job --json >"$work/show.json" 2>>"$work/output.log"
+check "and the agent job keeps its prompt" is_equal "$(field "$work/show.json" prompt)" "Write the digest."
+check "jugi edit --command of a command job exits 0" quiet "$jugi" edit command-job --command "echo 'Posted the new report.'"
+"$jugi" show command-job --json >"$work/show.json" 2>>"$work/output.log"
+check "and replaces its command" is_equal "$(field "$work/show.json" prompt)" "echo 'Posted the new report.'"
+
+# jugi doctor checks the environment for a command job and no login, in a home of its own with only that job.
+command_home="$work/doctor-command-home"
+quiet env JUGI_HOME="$command_home" "$jugi" add command-job --hourly --cwd "$work/cwd" --command true
+JUGI_HOME="$command_home" "$jugi" doctor >"$work/doctor.out" 2>&1
+check "jugi doctor gives a command job a dry run without a login check" has "$work/doctor.out" \
+    "command-job: would start /bin/sh. A command job has no login to check."
+check "and checks the environment for it" grep -qE "^ok +environment +Runs read the environment of your login shell" "$work/doctor.out"
 
 # Codex refuses to start when its sandbox mode is set twice, so jugi add and jugi edit refuse such a job, name both
 # settings, and say which to keep.

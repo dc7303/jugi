@@ -5,7 +5,7 @@ import JugiCore
 @main
 struct Jugi: ParsableCommand {
     static let configuration = CommandConfiguration(
-        abstract: "Run Claude Code and Codex on a schedule.",
+        abstract: "Run Claude Code, Codex, and shell commands on a schedule.",
         version: jugiVersion,
         subcommands: [
             Add.self, List.self, Show.self, Edit.self, Pause.self, Resume.self, Remove.self,
