@@ -1,1 +1,1 @@
-public let jugiVersion = "0.1.0-dev"
+public let jugiVersion = "0.1.0-beta.1"

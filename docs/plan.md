@@ -171,7 +171,7 @@ P1, P2, P3은 순서대로 진행합니다. P5a는 P2만 있으면 되므로 P3�
 
 ### P7 release
 
-- [ ] 만드는 것. 앱 묶음을 만드는 스크립트, Homebrew 설치 정의, 사용 설명서를 만듭니다. 사용 설명서는 Homebrew 설치 정의보다 먼저 `docs/guide.md`에 넣었고, `README.md`가 그 문서를 가리킵니다. 지금은 `scripts/bundle-app.sh`로 소스를 빌드해 설치하는 방법을 안내하므로, Homebrew 설치 정의가 생기면 설치, 업데이트, 삭제 절을 그에 맞게 고칩니다.
+- [ ] 만드는 것. 앱 묶음을 만드는 스크립트, Homebrew 설치 정의, 사용 설명서를 만듭니다. 사용 설명서는 Homebrew 설치 정의보다 먼저 `docs/guide.md`에 넣었고, `README.md`가 그 문서를 가리킵니다. 지금은 `scripts/bundle-app.sh`로 소스를 빌드해 설치하는 방법을 안내하므로, Homebrew 설치 정의가 생기면 설치, 업데이트, 삭제 절을 그에 맞게 고칩니다. 첫 pre-release인 `v0.1.0-beta.1`은 소스만 담아 냈습니다. 앱에 Apple 개발자 서명과 공증을 하지 않으므로 미리 빌드한 앱은 올리지 않고, Homebrew 설치 정의는 미룹니다.
 - [ ] 보이는 결과. `brew install dc7303/tap/jugi` 한 줄로 명령과 메뉴바 앱이 설치됩니다.
 - [ ] 단위 확인. 해당 없음. 새 동작이 없습니다.
 - [ ] 실제 확인. 소스를 빌드하는 방식으로 설치합니다. `jugi --version`, `jugi scheduler on`, 메뉴바 앱 실행이 macOS의 실행 차단 경고 없이 되어야 합니다.
