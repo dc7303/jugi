@@ -93,7 +93,7 @@ private let adapters: [Agent: any AgentAdapter] = [
 ]
 
 extension Agent {
-    /// nil for an agent that jugi cannot run yet.
+    /// nil for `.command`, which runs a shell command and no agent.
     public var adapter: (any AgentAdapter)? { adapters[self] }
 }
 

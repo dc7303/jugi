@@ -97,6 +97,69 @@ private func blockedRun(at minute: Date) -> Run {
     }
 }
 
+/// A command job runs no agent, so it refuses the settings that only an agent reads, and an empty command.
+@Test func aCommandJobRefusesWhatOnlyAnAgentReadsAndAnEmptyCommand() throws {
+    try withTemporaryFolder { folder in
+        let fixture = Fixture(folder: folder)
+        func add(_ change: (inout JobSettings) -> Void, command: String = "./report.sh") throws {
+            var settings = fixture.settings()
+            settings.agent = .command
+            change(&settings)
+            _ = try fixture.store.addJob(jobID, settings: settings, prompt: command, now: addedAt, calendar: utcCalendar)
+        }
+        #expect(throws: JugiError.emptyCommand) { try add({ _ in }, command: " \n") }
+        for (field, words, change) in [
+            ("model", "model", { (settings: inout JobSettings) in settings.model = "haiku" }),
+            ("effort", "effort", { $0.effort = "low" }),
+            ("permission", "permission mode", { $0.permission = "plan" }),
+            ("extraArgs", "extra arguments", { $0.extraArgs = ["--verbose"] }),
+        ] as [(String, String, (inout JobSettings) -> Void)] {
+            #expect(throws: JugiError.invalidSetting(field: field, problem: "A command job runs no agent, so it takes no \(words).")) {
+                try add(change)
+            }
+        }
+        #expect(try fixture.store.jobIDs() == [])
+
+        try add { $0.model = " " }
+        #expect(try fixture.store.loadJob(jobID).settings.model == nil, "a blank model is no model")
+        #expect(try fixture.store.loadPrompt(jobID) == "./report.sh")
+    }
+}
+
+/// The prompt of an agent never runs as a shell command, and a command never goes to an agent as its prompt.
+@Test func editKeepsWhetherAJobRunsACommandOrAnAgent() throws {
+    try withTemporaryFolder { folder in
+        let fixture = Fixture(folder: folder)
+        try fixture.add()
+        let command = try JobID("cost-report")
+        var settings = fixture.settings()
+        settings.agent = .command
+        _ = try fixture.store.addJob(command, settings: settings, prompt: "./report.sh", now: addedAt, calendar: utcCalendar)
+
+        #expect(throws: JugiError.invalidSetting(
+            field: "agent",
+            problem: "daily-report runs claude, and a job keeps its kind. To run a command, remove it with jugi rm daily-report and add it again."
+        )) {
+            try fixture.store.editJob(jobID, prompt: "./report.sh", now: addedAt, calendar: utcCalendar) { $0.agent = .command }
+        }
+        #expect(throws: JugiError.invalidSetting(
+            field: "agent",
+            problem: "cost-report runs a command, and a job keeps its kind. To run codex, remove it with jugi rm cost-report and add it again."
+        )) {
+            try fixture.store.editJob(command, prompt: "Summarize yesterday.", now: addedAt, calendar: utcCalendar) { $0.agent = .codex }
+        }
+        #expect(throws: JugiError.emptyCommand) { try fixture.store.editJob(command, prompt: " ", now: addedAt, calendar: utcCalendar) { _ in } }
+        #expect(try fixture.store.loadPrompt(jobID) == "Summarize yesterday.")
+        #expect(try fixture.store.loadPrompt(command) == "./report.sh")
+
+        _ = try fixture.store.editJob(jobID, now: addedAt, calendar: utcCalendar) { $0.agent = .codex }
+        _ = try fixture.store.editJob(command, prompt: "./report.sh --daily", now: addedAt, calendar: utcCalendar) { _ in }
+        #expect(try fixture.store.loadJob(jobID).settings.agent == .codex)
+        #expect(try fixture.store.loadJob(command).settings.agent == .command)
+        #expect(try fixture.store.loadPrompt(command) == "./report.sh --daily")
+    }
+}
+
 @Test func ofTwoAddsOfOneIDAtOnceTheJobOnDiskIsEntirelyTheWinners() throws {
     try withTemporaryFolder { folder in
         for round in 0..<40 {
@@ -157,7 +220,7 @@ private func blockedRun(at minute: Date) -> Run {
         let error = #expect(throws: JugiError.self) {
             try fixture.store.addJob(jobID, settings: settings, prompt: "Report.", now: addedAt, calendar: utcCalendar)
         }
-        #expect(error == .invalidSetting(field: "cwd", problem: "\(file.path) is a file, not a folder. Choose the folder the agent works in."))
+        #expect(error == .invalidSetting(field: "cwd", problem: "\(file.path) is a file, not a folder. Choose the folder the job runs in."))
     }
 }
 

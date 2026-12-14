@@ -7,13 +7,13 @@ private let start = utc("2026-12-08T00:00:00Z")
 
 private func folder(
     _ hour: Int, _ outcome: Outcome?, seconds: Int? = 60, agentStarted: Bool = true, tokens: TokenUsage? = nil,
-    costUSD: Double? = nil, bytes: Int = 16_384
+    costUSD: Double? = nil, bytes: Int = 16_384, agent: Agent = .claude
 ) -> RunStatistics.Folder {
     let startedAt = start.addingTimeInterval(Double(hour) * 3600)
     let id = RunID.scheduled(for: startedAt)
     let ending = seconds.flatMap { seconds in outcome.map { Run.Ending(at: startedAt.addingTimeInterval(Double(seconds)), outcome: $0) } }
     let run = Run(
-        id: id, jobID: jobID, trigger: .scheduled(for: startedAt), startedAt: startedAt, ending: ending, agent: .claude,
+        id: id, jobID: jobID, trigger: .scheduled(for: startedAt), startedAt: startedAt, ending: ending, agent: agent,
         costUSD: costUSD, tokens: tokens
     )
     return RunStatistics.Folder(id: id, run: run, agentStarted: agentStarted, bytes: bytes)
@@ -113,6 +113,18 @@ func aRunWithoutAnEndingIsRunningOnlyWhileItIsGoing(going: RunID?, outcomes: Run
         folder(3, nil, seconds: nil, agentStarted: false), folder(4, nil, seconds: nil),
     ], going: id(4))
     #expect(statistics.unreportedTokens == 2)
+}
+
+/// A command has no agent to report tokens, so its runs count by outcome and time, and never as runs that reported none.
+@Test func aCommandJobsRunsCountWithoutTokensOrCost() {
+    let statistics = RunStatistics(folders: [
+        folder(0, done, agent: .command), folder(1, .failed(exitCode: 1, message: "aws: token expired"), seconds: 5, agent: .command),
+        folder(2, blockedByPrecheck, agentStarted: false, agent: .command),
+    ], going: nil)
+    #expect(statistics.outcomes == RunStatistics.Outcomes(succeeded: 1, blocked: 1, failed: 1))
+    #expect(statistics.seconds == RunStatistics.Spread(runs: 2, typical: 32, most: 60, mostRun: id(0)))
+    #expect(statistics.unreportedTokens == 0)
+    #expect(statistics.tokens == nil && statistics.tokenTotal == nil && statistics.cost == nil && statistics.costTotal == nil)
 }
 
 @Test func aJobWhoseRunsReportedNoTokensHasNone() {

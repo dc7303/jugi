@@ -47,7 +47,8 @@ private let fireTime = utc("2026-12-08T10:00:00Z")
         #expect((record["arguments"] as? [String])?.prefix(4) == ["-p", "--output-format", "stream-json", "--verbose"])
         #expect(!command.contains("job-secret-value"))
         #expect(!command.contains("from-shell"))
-        for name in RunFile.allCases.map(\.rawValue) + ["run.json"] where name != RunFile.precheck.rawValue {
+        #expect(!FileManager.default.fileExists(atPath: fixture.store.url(of: .output, in: run.id, of: fixture.id).path))
+        for name in [RunFile.command, .events, .stderr].map(\.rawValue) + ["run.json"] {
             let mode = try FileManager.default.attributesOfItem(atPath: fixture.store.runFolder(run.id, of: fixture.id).appending(component: name).path)[.posixPermissions] as? NSNumber
             #expect(mode?.intValue == 0o600, "\(name)")
         }
@@ -583,10 +584,4 @@ func whatAStepLeavesInItsProcessGroupEndsWithTheStep(step: String) throws {
         let left = try #require(Int32(try fixture.seen("left").trimmingCharacters(in: .whitespacesAndNewlines)))
         #expect(processEnds(left), "the process \(left) that the \(step) left is still running")
     }
-}
-
-private func realPath(_ url: URL) -> String {
-    guard let resolved = realpath(url.path, nil) else { return url.path }
-    defer { free(resolved) }
-    return String(cString: resolved)
 }

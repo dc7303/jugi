@@ -2,7 +2,7 @@ import Foundation
 
 /// The files a run writes into its folder next to `run.json`.
 public enum RunFile: String, CaseIterable, Sendable {
-    /// What the runner started. Written just before the agent starts.
+    /// What the runner started. Written just before the agent or the command starts.
     case command = "command.json"
     /// The agent's standard output.
     case events = "events.jsonl"
@@ -10,6 +10,8 @@ public enum RunFile: String, CaseIterable, Sendable {
     case stderr = "stderr.log"
     /// Everything the precheck printed.
     case precheck = "precheck.log"
+    /// Everything a command job's command printed, standard output and standard error in the order written.
+    case output = "output.log"
 }
 
 extension RunFile {
@@ -27,8 +29,8 @@ extension Store {
         !Files.exists(url(of: file, in: run, of: job)) && Files.exists(runFolder(run, of: job).appending(component: file.deletedMark))
     }
 
-    /// Whether the agent of `run` started. The runner writes `command.json` just before it starts the agent, and
-    /// retention leaves its mark when it deletes it.
+    /// Whether the agent of `run` started, or the command of a command job. The runner writes `command.json` just
+    /// before it starts either, and retention leaves its mark when it deletes it.
     public func agentStarted(in run: RunID, of job: JobID) -> Bool {
         Files.exists(url(of: .command, in: run, of: job)) || Files.exists(runFolder(run, of: job).appending(component: RunFile.command.deletedMark))
     }

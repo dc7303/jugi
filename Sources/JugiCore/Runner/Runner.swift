@@ -6,7 +6,7 @@ public struct RunLimits: Sendable {
     public var precheck: Duration = .seconds(120)
     /// How long a stopped process group gets between SIGTERM and SIGKILL.
     public var stopGrace: Duration = .seconds(5)
-    /// nil gives the agent the job's `timeoutMinutes`.
+    /// nil gives the agent, or the command of a command job, the job's `timeoutMinutes`.
     public var agent: Duration?
 
     public init() {}
@@ -33,7 +33,7 @@ public enum NotStarted: Equatable, Sendable {
 
 public enum DryRunReport: Equatable, Sendable {
     case notStarted(NotStarted)
-    /// The run would end before the agent starts.
+    /// The run would end before the agent or the command starts.
     case wouldEnd(Outcome)
     case wouldStart(CommandRecord)
 }
@@ -184,7 +184,7 @@ public struct Runner {
         do throws(Stop) {
             let launch = try prepare(job.settings, supervisor: supervisor)
             let folder = store.runFolder(runID(for: trigger), of: id)
-            return .wouldStart(launch.record(launch.adapter.invocation(for: job.settings, prompt: prompt, runFolder: folder)))
+            return .wouldStart(launch.record(launch.invocation(for: job.settings, prompt: prompt, runFolder: folder)))
         } catch {
             return .wouldEnd(error.outcome)
         }
@@ -195,13 +195,16 @@ public struct Runner {
         do throws(Stop) {
             let launch = try prepare(settings, supervisor: supervisor)
             try precheck(settings, launch, log: store.url(of: .precheck, in: runID, of: id), supervisor: supervisor)
-            return try startAgent(settings, prompt: prompt, launch, runID: runID, of: id, supervisor: supervisor)
+            guard let adapter = launch.adapter else {
+                return try startCommand(settings, command: prompt, launch, runID: runID, of: id, supervisor: supervisor)
+            }
+            return try startAgent(settings, prompt: prompt, adapter, launch, runID: runID, of: id, supervisor: supervisor)
         } catch {
             return AgentReading(outcome: error.outcome)
         }
     }
 
-    /// Steps five to seven, and the working folder.
+    /// Steps five to seven, and the working folder. A command job has no agent to find or to check the login of.
     private func prepare(_ settings: JobSettings, supervisor: Supervisor) throws(Stop) -> Launch {
         let shell = LoginShell(account: account, caller: callerEnvironment, timeLimit: limits.shell)
         let environment: RunEnvironment
@@ -215,15 +218,17 @@ public struct Runner {
             throw Stop(.failed(exitCode: nil, message: "jugi could not read the environment of your login shell: \(problem). Check that \(shellCommand([account.shell, "-l", "-i", "-c", "true"])) finishes by itself in a terminal."))
         }
 
-        guard let adapter = settings.agent.adapter else {
-            throw Stop(.failed(exitCode: nil, message: "jugi cannot run \(settings.agent.rawValue) jobs yet."))
-        }
-        guard let executable = environment.executable(named: adapter.executableName) else {
-            let missing = "\(adapter.executableName) is not on the PATH of your login shell."
-            guard let interactiveProblem else {
-                throw Stop(.failed(exitCode: nil, message: "\(missing) Install it, or add its folder to PATH in your shell's startup files."))
+        let adapter = settings.agent.adapter
+        var executable = "/bin/sh"
+        if let adapter {
+            guard let found = environment.executable(named: adapter.executableName) else {
+                let missing = "\(adapter.executableName) is not on the PATH of your login shell."
+                guard let interactiveProblem else {
+                    throw Stop(.failed(exitCode: nil, message: "\(missing) Install it, or add its folder to PATH in your shell's startup files."))
+                }
+                throw Stop(.failed(exitCode: nil, message: "\(missing) \(interactiveProblem), so jugi read the environment of \(environment.shellMode), which skips the startup files that only an interactive shell reads. Check that \(shellCommand([account.shell, "-l", "-i", "-c", "true"])) finishes by itself in a terminal."))
             }
-            throw Stop(.failed(exitCode: nil, message: "\(missing) \(interactiveProblem), so jugi read the environment of \(environment.shellMode), which skips the startup files that only an interactive shell reads. Check that \(shellCommand([account.shell, "-l", "-i", "-c", "true"])) finishes by itself in a terminal."))
+            executable = found
         }
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: settings.cwd, isDirectory: &isFolder), isFolder.boolValue else {
@@ -232,6 +237,7 @@ public struct Runner {
         let launch = Launch(adapter: adapter, executable: executable, environment: environment, cwd: settings.cwd, jobEnvNames: settings.env.keys.sorted())
 
         guard !supervisor.checkSignals() else { throw Stop(Self.interrupted) }
+        guard let adapter else { return launch }
         // The output names the account, so it stays in memory and only the login state is read from it.
         let command = switch adapter.loginCheckStream {
         case .output: launch.command(adapter.loginCheckArguments, output: .capture)
@@ -276,10 +282,12 @@ public struct Runner {
     }
 
     /// Steps nine and ten.
-    private func startAgent(_ settings: JobSettings, prompt: String, _ launch: Launch, runID: RunID, of id: JobID, supervisor: Supervisor) throws(Stop) -> AgentReading {
+    private func startAgent(
+        _ settings: JobSettings, prompt: String, _ adapter: any AgentAdapter, _ launch: Launch, runID: RunID, of id: JobID, supervisor: Supervisor
+    ) throws(Stop) -> AgentReading {
         guard !supervisor.checkSignals() else { throw Stop(Self.interrupted) }
         let folder = store.runFolder(runID, of: id)
-        let invocation = launch.adapter.invocation(for: settings, prompt: prompt, runFolder: folder)
+        let invocation = adapter.invocation(for: settings, prompt: prompt, runFolder: folder)
         let events = store.url(of: .events, in: runID, of: id)
         let stderr = store.url(of: .stderr, in: runID, of: id)
         let result: ChildResult
@@ -293,7 +301,7 @@ public struct Runner {
         } catch {
             throw Stop(.failed(exitCode: nil, message: "jugi could not start \(launch.executable): \(error)"))
         }
-        var reading = launch.adapter.read(
+        var reading = adapter.read(
             status: result.status,
             events: (try? Data(contentsOf: events)) ?? Data(),
             stderr: (try? Data(contentsOf: stderr)) ?? Data(),
@@ -308,6 +316,38 @@ public struct Runner {
         case nil: break
         }
         return reading
+    }
+
+    /// Steps nine and ten of a command job. Its standard output and standard error go to one file, in the order written.
+    private func startCommand(_ settings: JobSettings, command: String, _ launch: Launch, runID: RunID, of id: JobID, supervisor: Supervisor) throws(Stop) -> AgentReading {
+        guard !supervisor.checkSignals() else { throw Stop(Self.interrupted) }
+        let invocation = launch.invocation(for: settings, prompt: command, runFolder: store.runFolder(runID, of: id))
+        let output = store.url(of: .output, in: runID, of: id)
+        let result: ChildResult
+        do {
+            let record = launch.record(invocation).json.serialized(expandedLevels: 1) + "\n"
+            try Files.write(Data(record.utf8), to: store.url(of: .command, in: runID, of: id))
+            let child = launch.command(invocation.arguments, output: .file(output), errors: nil)
+            result = try supervisor.run(child, limit: limits.agent ?? Self.agentLimit(minutes: settings.timeoutMinutes))
+        } catch {
+            throw Stop(.failed(exitCode: nil, message: "jugi could not start \(launch.executable): \(error)"))
+        }
+        switch (result.stoppedBy, result.status) {
+        case (.timeLimit?, _):
+            return AgentReading(outcome: .timedOut)
+        case (.interrupt?, _):
+            return AgentReading(outcome: Self.interrupted)
+        case (nil, .code(0)):
+            let last = lastLine(of: output)
+            return AgentReading(outcome: .succeeded(summary: last.isEmpty ? "The command printed nothing." : last))
+        case (nil, let status):
+            let tail = lastLines(of: output, count: 3)
+            let ending = switch status {
+            case .code(let code): "exited with code \(code)"
+            case .signal(let signal): "was stopped by signal \(signal)"
+            }
+            return AgentReading(outcome: .failed(exitCode: status.code, message: tail.isEmpty ? "The command \(ending) and printed nothing." : tail))
+        }
     }
 
     /// The kernel's timer waits at most 2^31 - 1 seconds, about 68 years, so a job that allows more minutes than that
@@ -415,9 +455,14 @@ public struct Runner {
     }
 }
 
-/// The last line of a file that is not blank, as a precheck's block records it. A precheck can print without end, so
-/// this reads from the end and keeps at most 64 KiB, of which a longer line keeps its end.
+/// The last line of a file that is not blank, as a precheck's block records it.
 public func lastLine(of file: URL) -> String {
+    lastLines(of: file, count: 1)
+}
+
+/// The last lines of a file that are not blank, joined into one line. A precheck or a command can print without end,
+/// so this reads from the end and keeps at most 64 KiB, of which a longer line keeps its end.
+func lastLines(of file: URL, count: Int) -> String {
     guard let handle = try? FileHandle(forReadingFrom: file) else { return "" }
     defer { try? handle.close() }
     let window: UInt64 = 64 << 10
@@ -437,14 +482,15 @@ public func lastLine(of file: URL) -> String {
         let from = end - min(end, window)
         guard let tail = read(from..<end) else { return "" }
         // A window that starts inside a character drops that character's remaining bytes.
-        return lastLines(of: from == 0 ? tail : tail.drop(while: { $0 & 0xC0 == 0x80 }), count: 1)
+        return lastLines(of: from == 0 ? tail : tail.drop(while: { $0 & 0xC0 == 0x80 }), count: count)
     }
     return ""
 }
 
-/// What steps five to seven found: the agent to start, and the environment to start it in.
+/// What steps five to seven found: the agent or the command to start, and the environment to start it in.
 private struct Launch {
-    var adapter: any AgentAdapter
+    /// nil for a command job, whose `executable` is `/bin/sh`.
+    var adapter: (any AgentAdapter)?
     var executable: String
     var environment: RunEnvironment
     var cwd: String
@@ -452,6 +498,11 @@ private struct Launch {
 
     func command(_ arguments: [String], output: ChildCommand.Output, errors: ChildCommand.Output? = .discard) -> ChildCommand {
         ChildCommand(executable: executable, arguments: arguments, environment: environment.variables, workingFolder: cwd, output: output, errors: errors)
+    }
+
+    /// A command job's prompt is its command, and nothing goes on its standard input.
+    func invocation(for settings: JobSettings, prompt: String, runFolder: URL) -> AgentInvocation {
+        adapter?.invocation(for: settings, prompt: prompt, runFolder: runFolder) ?? AgentInvocation(arguments: ["-c", prompt], stdin: Data())
     }
 
     func record(_ invocation: AgentInvocation) -> CommandRecord {
