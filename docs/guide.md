@@ -257,9 +257,25 @@ While automatic runs are on, the tick starts each job at its scheduled times. Th
 
 **Run now** in the menu of a row starts a run at once, and so does `jugi run` with the job's ID. A run that you start does not change the schedule. You can also start a run of a paused job. While a run of the job is going, jugi skips a second run.
 
+### Stop a run
+
+**Stop run** in the menu of a running row stops the run that is going. The row reads "Stopping…" until the run has ended, and then "Last run was stopped". In Terminal, the command is `jugi stop` with the job's ID:
+
+```sh
+jugi stop daily-report
+```
+
+```text
+Stopped daily-report.
+```
+
+jugi asks the agent or the command to end, ends it after 5 seconds when it is still going, and records the run as stopped. A stopped run gets no red mark and no notification. `jugi stop` returns once the run has ended. When the job is not running, it says so. When the run is still going 15 seconds after the stop, `jugi stop` says so and exits with 1, and you can run it again to wait longer. When the menu bar app cannot stop a run, a red banner in the panel says why.
+
+A stop changes nothing else. The job runs at its next scheduled time, and a scheduled run that you stopped does not run again when jugi catches up on missed times. A run that you started with `jugi run` also stops when you press Control-C in its Terminal window.
+
 ### Pause and resume a job
 
-**Pause** in the menu of a row stops the automatic runs of the job, and **Resume** starts them again. In Terminal, the commands are `jugi pause daily-report` and `jugi resume daily-report`. A pause does not stop a run that is going. After a resume, the job waits for its next scheduled time. It does not make up for the times that passed during the pause.
+**Pause** in the menu of a row stops the automatic runs of the job, and **Resume** starts them again. In Terminal, the commands are `jugi pause daily-report` and `jugi resume daily-report`. A pause does not stop a run that is going, and [Stop a run](#stop-a-run) does. After a resume, the job waits for its next scheduled time. It does not make up for the times that passed during the pause.
 
 ### The time limit
 
@@ -269,7 +285,7 @@ jugi stops a run that takes longer than the time limit of the job, which is 60 m
 jugi edit daily-report --timeout-minutes 120
 ```
 
-jugi has no button that stops a run before its time limit. A run that you started with `jugi run` stops when you press Control-C in its Terminal window.
+To end a run before its time limit, see [Stop a run](#stop-a-run).
 
 ### The precheck
 
@@ -334,13 +350,13 @@ A row shows a mark, the name of the job, and one line:
 | --- | --- | --- |
 | Orange triangle | `Blocked today 09:00 · Runs are on hold` | The job needs attention. Its last run was blocked, and jugi starts no automatic run of it. |
 | Red octagon with a cross | `Next run tomorrow 09:00 · Last run failed (exit code 1)` | The last run failed or timed out. The row shows what went wrong, and jugi still starts the job at its scheduled times. |
-| Clock with an arrow | `Running for 12 min` | A run is going. |
+| Clock with an arrow | `Running for 12 min` | A run is going. After you choose **Stop run**, the line reads `Stopping…` until the run has ended. |
 | Clock | `Next run tomorrow 09:00 · Last run succeeded` | The job waits for its next run. The line also says how the last run ended. |
 | Pause sign | `Paused · Last run succeeded` | The job is paused. |
 
 The line names one of these outcomes for the last run: succeeded, failed, timed out, was blocked, was stopped, or ended without a result. Until you arrange the panel, jobs that need attention come first, then running jobs, then waiting jobs by their next run, then paused jobs.
 
-The red mark goes away when a later run succeeds, and when you pause the job, resume it, or change its schedule. A run that was stopped or ended without a result, such as after Control-C or when the Mac shut down, gets no red mark.
+The red mark goes away when a later run succeeds, and when you pause the job, resume it, or change its schedule. A run that was stopped or ended without a result, such as after **Stop run** or Control-C, or when the Mac shut down, gets no red mark.
 
 Above the rows, the panel can show a notice about automatic runs. It shows a red banner when something that you asked for failed. Below the rows, under "jugi could not read some files", it lists each file of a job that it cannot read.
 
@@ -366,6 +382,7 @@ The round button with three dots at the end of a row opens the menu of the row. 
 | Item | What it does |
 | --- | --- |
 | **Run now** | Starts a run at once. |
+| **Stop run** | Stops the run that is going, as [Stop a run](#stop-a-run) says. |
 | **Pause** or **Resume** | Stops or starts the automatic runs of the job. |
 | **Edit…** | Opens the form with the settings of the job. |
 | **Move to** | Moves the job under another heading, or to the jobs that have no heading. The panel offers it while it has headings. |
@@ -375,7 +392,7 @@ The round button with three dots at the end of a row opens the menu of the row. 
 | **Show what went wrong** | Explains the last run when it did not succeed. See [In the menu bar](#in-the-menu-bar). |
 | **Delete…** | Removes the job and its run records after you confirm. |
 
-While a job runs, its menu offers neither **Run now** nor **Delete…**.
+While a job runs, its menu offers **Stop run** in place of **Run now**, and no **Delete…**.
 
 ### The menu of the panel
 
@@ -546,7 +563,7 @@ jugi rm pr-summary
 Removed pr-summary and its runs.
 ```
 
-jugi does not delete a job while it runs.
+jugi does not delete a job while it runs. Stop the run first, as [Stop a run](#stop-a-run) says.
 
 ## Change the settings of the menu bar app
 

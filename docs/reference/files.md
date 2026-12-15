@@ -188,7 +188,7 @@ A run folder without `run.json` is a claim that never started. Status ignores it
 
 ## Removing a job
 
-`jugi rm` takes the job lock and holds it while it deletes, so it refuses a job that has a run going. It deletes in this order:
+`jugi rm` takes the job lock and holds it while it deletes, so it refuses a job that has a run going, and says to stop the run with `jugi stop` first, as [Stopping a run](#stopping-a-run) describes. It deletes in this order:
 
 1. `job.json`, so that no new run can load the job.
 2. The rest of `jobs/<job-id>/`.
@@ -210,6 +210,17 @@ A run that claims while `jugi rm` is still deleting finds the job gone in the sa
 Of two `jugi rm` of a job that start together, the one that reaches the lock second, while the other holds it or after, finds the job gone and says that there is no such job, as a later `jugi rm` does. A removal deletes `job.json` and then the job folder right after it takes the lock, so a lock that stays held while the job folder stays belongs to a run, and `jugi rm` refuses when that lasts 250 milliseconds. So when a person deletes `job.json` by hand while a run holds the lock, `jugi rm` says that the job is running.
 
 A job folder without `job.json`, such as one that a removal left when it stopped halfway, is not a job: `jugi list`, `jugi show`, and `jugi edit` do not find it. `jugi add` with its id stops with an error that names the folder and points to `jugi rm`, which removes the folder and says that it removed what was left of the job. While a run holds the job lock, `jugi add` says instead that the job is running, as `jugi rm` does. `jugi add` does not delete the folder itself, because it takes no lock, so it could delete a job that another `jugi add` put in place meanwhile.
+
+## Stopping a run
+
+`jugi stop` and **Stop run** in the menu bar app stop a run with the same steps, and store nothing new. The run ends as `jugi run` ends on SIGTERM, `failed` with the message `interrupted`, and its folder stays the claim of its fire time, so catch-up does not run that time again. The job's next fire time runs as usual.
+
+1. When the job's [status](#status) is not running, there is nothing to stop, and `jugi stop` says so and exits with 0.
+2. The process that holds the job lock gets SIGTERM only when it is the run's `jugi run`: the run's `pid` names it, its executable is named `jugi`, and it started by the second of the run's `startedAt`, so a process that got the pid after the run's process ended does not pass. While the holder is another process, such as a run that took the lock and has not written `run.json` yet, or `jugi rm`, the stop looks again for up to 3 seconds, and then stops with an error that names the process.
+3. It sends SIGTERM to that process alone, never to a process group, and never SIGKILL. `jugi run` stops the agent or the command as [The agent](#the-agent) says, and records the run.
+4. It waits until that process lets go of the job lock, for up to 15 seconds: the 5 seconds that `jugi run` gives the agent or the command before SIGKILL, and 10 more for the run to record how it ended. When the lock is still held then, the stop says so, and `jugi stop` exits with 1.
+
+A run whose agent or command has already ended when the SIGTERM comes keeps the outcome that it records, and `jugi stop` prints that outcome.
 
 ## runs/&lt;job-id&gt;/&lt;run-id&gt;/run.json
 
@@ -280,7 +291,7 @@ No token counts in two of `input`, `cacheRead`, `cacheWrite`, and `output`, so t
 | --- | --- | --- |
 | `succeeded` | `summary` (string) | The run finished. `summary` is a short account of what it did. An agent that ends with exit code 0 and an empty last message that is not a report gets the summary `claude ended without a final message.` or `codex ended without a final message.`, and a completed report with an empty summary gets `The agent said that it was done but did not say what it did.` A command job's run is described under [output.log](#runsjob-idrun-idoutputlog). |
 | `blocked` | `reason` (string), `on` (string), `detail` (string), `fix` (string or null) | Something that needs a person stopped the run. `reason` is `authentication`, `permission`, `precheck`, or `other`. `on` names the platform or tool that blocked it, such as `GitHub CLI`. `detail` says what happened. `fix` says what to change, and names the job by its id. jugi writes it, never the agent, and it is `null` when jugi does not know what to change. A file written before `fix` existed has no such key and reads as `null`. |
-| `failed` | `exitCode` (integer or null), `message` (string) | The run failed for another reason. `exitCode` is the exit code of the agent or the command, or `null` when there is none. `message` is `interrupted` when `jugi run` got SIGINT, SIGTERM, or SIGHUP. |
+| `failed` | `exitCode` (integer or null), `message` (string) | The run failed for another reason. `exitCode` is the exit code of the agent or the command, or `null` when there is none. `message` is `interrupted` when `jugi run` got SIGINT, SIGTERM, or SIGHUP, such as the SIGTERM of `jugi stop`. |
 | `timedOut` | none | The run lasted longer than `timeoutMinutes` and was stopped. |
 | `skipped` | `reason` (string) | The run did not start. `reason` is `overlap` when an earlier run of the job still held the lock or, for a scheduled run, was going at its fire time, or `stale` when the run was scheduled and a newer run of the job had already run. |
 
@@ -444,7 +455,7 @@ The agent starts in a session of its own, in the job's `cwd`, with the run envir
 
 The command of a command job starts the same way, as `/bin/sh -c <command>`, with standard input at `/dev/null`. `/bin/sh` reads no startup file, so the aliases and functions of the user's shell are not there, while its exported variables are. The command's standard output and standard error both go to [`output.log`](#runsjob-idrun-idoutputlog). The time limit, the signals, and the process group below hold for it as for an agent.
 
-When the run lasts longer than `timeoutMinutes`, jugi sends SIGTERM to the agent's process group, waits 5 seconds, and sends SIGKILL to whatever is left. The run ends `timedOut`. When `jugi run` gets SIGINT, SIGTERM, or SIGHUP, it stops the group the same way, and the run ends `failed` with the message `interrupted`. In both cases, the run ends `blocked` instead when the agent's last result already reported a block, as [Outcome](#outcome) describes. Ctrl-C in a terminal sends SIGINT to `jugi run` alone, because the agent is in another session. A login check or a precheck that runs out of time is stopped the same way. Each limit holds whether the process closes its output, never writes, or writes without end.
+When the run lasts longer than `timeoutMinutes`, jugi sends SIGTERM to the agent's process group, waits 5 seconds, and sends SIGKILL to whatever is left. The run ends `timedOut`. When `jugi run` gets SIGINT, SIGTERM, or SIGHUP, it stops the group the same way, and the run ends `failed` with the message `interrupted`. `jugi stop` and **Stop run** in the menu bar app send it SIGTERM, as [Stopping a run](#stopping-a-run) describes. In both cases, the run ends `blocked` instead when the agent's last result already reported a block, as [Outcome](#outcome) describes. Ctrl-C in a terminal sends SIGINT to `jugi run` alone, because the agent is in another session. A login check or a precheck that runs out of time is stopped the same way. Each limit holds whether the process closes its output, never writes, or writes without end.
 
 When the login shell, the login check, the precheck, or the agent ends, jugi sends SIGKILL to whatever is left in that process's group, such as a command started in the background.
 
