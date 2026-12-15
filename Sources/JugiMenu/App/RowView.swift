@@ -1,6 +1,8 @@
 import JugiMenuCore
 import SwiftUI
 
+/// A job's row. The person presses its mark, its name, its line, or the space around them to drag it, so those take no
+/// presses of their own.
 struct RowView: View {
     let row: Row
     let model: AppModel
@@ -14,13 +16,17 @@ struct RowView: View {
                 .foregroundStyle(row.mark.color)
                 .frame(width: 16)
                 .accessibilityLabel(row.mark.accessibilityLabel)
+                .allowsHitTesting(false)
             VStack(alignment: .leading, spacing: 3) {
                 Text(row.name).fontWeight(.medium).lineLimit(1).truncationMode(.tail)
+                    .allowsHitTesting(false)
+                    .modifier(MoveActions(item: .job(row.id), model: model))
                 Text(starting ? "Starting…" : row.line)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
+                    .allowsHitTesting(false)
                 if let block = row.block {
                     BlockView(block: block, expanded: blockOpen)
                     Button("Run again") { model.runNow(row.id) }

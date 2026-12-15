@@ -45,8 +45,17 @@ struct AppSetup: Sendable {
         store.askLaunchd(userHome: userHome, launchctl: SystemLaunchctl(children: launchctlCalls))
     }
 
-    func snapshot(now: Date = Date(), launchd: LaunchdAnswer?) -> Snapshot {
-        makeSnapshot(store.menuState(userHome: userHome, now: now, calendar: calendar, launchd: launchd, terminals: terminals), now: now, calendar: calendar)
+    /// How the person arranged the panel for this jugi home, as the app's own file has it.
+    func readArrangement() -> Arrangement.Kept {
+        files.readArrangement(about: store.home)
+    }
+
+    /// The panel as the files have it now. `kept` is the arrangement that the app holds, or nil to read the app's own file.
+    func snapshot(now: Date = Date(), launchd: LaunchdAnswer?, kept: Arrangement.Kept? = nil) -> Snapshot {
+        makeSnapshot(
+            store.menuState(userHome: userHome, now: now, calendar: calendar, launchd: launchd, terminals: terminals),
+            now: now, calendar: calendar, kept: kept ?? readArrangement()
+        )
     }
 }
 
@@ -58,6 +67,8 @@ final class AppModel {
     var banner: Banner?
     private(set) var starting: Set<JobID> = []
     var confirmingDelete: JobID?
+    /// The heading whose name the person types in place.
+    var renaming: HeadingID?
     /// The change that `jugi scheduler` is making while it runs.
     var schedulerChange: RunStarter.SchedulerChange?
     private(set) var notificationsOn: Bool
@@ -86,6 +97,8 @@ final class AppModel {
     @ObservationIgnored private var changeEnded = false
     /// The rows whose box of what went wrong the person opened.
     @ObservationIgnored private var lastRunsOpen: Set<JobID> = []
+    /// What the app's own file gave when the app started, and after each change the arrangement that the app wrote there.
+    @ObservationIgnored private var kept: Arrangement.Kept
 
     private static let clockReloadSeconds: TimeInterval = 30
     private static let longestKeep: TimeInterval = 2
@@ -93,7 +106,9 @@ final class AppModel {
     init(setup: AppSetup, launchd: LaunchdAnswer? = nil) {
         self.setup = setup
         self.launchd = launchd
-        snapshot = setup.snapshot(launchd: launchd)
+        let kept = setup.readArrangement()
+        self.kept = kept
+        snapshot = setup.snapshot(launchd: launchd, kept: kept)
         notificationsOn = setup.files.notificationsAreOn()
     }
 
@@ -125,7 +140,7 @@ final class AppModel {
         clockReload.tolerance = 5
         RunLoop.main.add(clockReload, forMode: .common)
         self.clockReload = clockReload
-        snapshot = setup.snapshot(launchd: launchd)
+        snapshot = setup.snapshot(launchd: launchd, kept: kept)
         askLaunchd()
     }
 
@@ -182,12 +197,13 @@ final class AppModel {
             RunLoop.main.add(timer, forMode: .common)
             return timer
         }
-        let next = makeSnapshot(state, now: now, calendar: setup.calendar, open: lastRunsOpen)
+        let next = makeSnapshot(state, now: now, calendar: setup.calendar, open: lastRunsOpen, kept: kept)
         lastRunsOpen = next.keepingOpen(lastRunsOpen)
         starting = starting.filter { id in next.rows.contains { $0.id == id && $0.mark != .running } }
         if let id = confirmingDelete, !next.rows.contains(where: { $0.id == id && $0.actions.contains(.delete) }) {
             confirmingDelete = nil
         }
+        if let id = renaming, !next.groups.contains(where: { $0.id == id }) { renaming = nil }
         tell(next, schedulerKnown: state.scheduler != nil)
         guard next != snapshot else { return }
         snapshot = next
@@ -275,6 +291,35 @@ final class AppModel {
 
     func openJugiFolder() {
         NSWorkspace.shared.open(setup.store.home)
+    }
+
+    /// Changes how the panel is arranged, and keeps the result in the app's own file. The change starts from every job
+    /// where the panel shows it, so the first one keeps the order that the person sees. A change that changes nothing
+    /// writes nothing.
+    func arrange(_ change: Arrangement.Change) {
+        let next = snapshot.arrangement.applying(change)
+        guard next != snapshot.arrangement else { return }
+        do throws(StartError) {
+            try setup.files.keep(next, about: setup.store.home)
+            kept = Arrangement.Kept(next)
+            succeeded(.arrange)
+        } catch {
+            banner = Banner(error.description, about: .arrange)
+        }
+        reload()
+    }
+
+    /// Adds a heading at the end of the list, and lets the person type its name at once.
+    func addHeading() {
+        let id = HeadingID.random()
+        arrange(.addHeading(id, name: "New Heading"))
+        if snapshot.groups.contains(where: { $0.id == id }) { renaming = id }
+    }
+
+    /// Ends the typing of a heading's name, with the name to keep, or with nil to keep the old one.
+    func endRenaming(_ id: HeadingID, name: String?) {
+        if renaming == id { renaming = nil }
+        if let name { arrange(.renameHeading(id, to: name)) }
     }
 
     /// Posts what the person has not been told yet: a run that blocked a job, and automatic runs that stopped working.

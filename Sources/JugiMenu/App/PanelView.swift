@@ -6,7 +6,6 @@ struct PanelView: View {
     static let width: CGFloat = 340
 
     let model: AppModel
-    @State private var rowsHeight: CGFloat = 0
 
     var body: some View {
         let snapshot = model.snapshot
@@ -21,18 +20,9 @@ struct PanelView: View {
             if let notice = snapshot.terminals.notice {
                 BannerView(text: notice, background: .quaternary.opacity(0.5)) { model.chooseTerminal(nil) }
             }
-            if !snapshot.rows.isEmpty {
+            if !snapshot.rows.isEmpty || !snapshot.groups.isEmpty {
                 Divider()
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(snapshot.rows) { row in
-                            if row.id != snapshot.rows.first?.id { Divider().padding(.leading, 36) }
-                            RowView(row: row, model: model)
-                        }
-                    }
-                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { rowsHeight = $0 }
-                }
-                .frame(height: min(rowsHeight, 480))
+                JobList(model: model)
             }
             if !snapshot.problems.isEmpty {
                 Divider()
@@ -74,6 +64,8 @@ struct PanelMenu: View {
     let model: AppModel
 
     var body: some View {
+        Button("Add Heading") { model.addHeading() }
+        Divider()
         Button("Open jugi folder") { model.openJugiFolder() }
         Button("Settings…") { model.openSettings() }
             .keyboardShortcut(",")
