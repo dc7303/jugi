@@ -35,7 +35,7 @@ extension Store {
                     }
                     entries.append(JobEntry(
                         job: job, status: status, newestRunNotSkipped: recent.notSkipped, newestRunWithSession: recent.withSession,
-                        precheckOutput: printed
+                        precheckOutput: printed, requestedHeading: requestedHeading(of: id)
                     ))
                 } catch {
                     problems.append(String(describing: error))
@@ -128,15 +128,19 @@ public struct JobEntry: Equatable, Sendable {
     public var newestRunWithSession: RunID?
     /// The end of what the precheck printed, when a precheck blocked the run that the job needs attention for or its last run.
     public var precheckOutput: String?
+    /// The heading that the job's `place.json` names, which places the job until the arrangement holds it.
+    public var requestedHeading: HeadingID?
 
     public init(
-        job: Job, status: JobStatus, newestRunNotSkipped: RunID?, newestRunWithSession: RunID?, precheckOutput: String? = nil
+        job: Job, status: JobStatus, newestRunNotSkipped: RunID?, newestRunWithSession: RunID?, precheckOutput: String? = nil,
+        requestedHeading: HeadingID? = nil
     ) {
         self.job = job
         self.status = status
         self.newestRunNotSkipped = newestRunNotSkipped
         self.newestRunWithSession = newestRunWithSession
         self.precheckOutput = precheckOutput
+        self.requestedHeading = requestedHeading
     }
 }
 

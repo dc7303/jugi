@@ -20,10 +20,12 @@ private func arrangement(_ loose: String..., headings: [Heading] = []) -> Arrang
     Arrangement(loose: loose.map(job), headings: headings)
 }
 
-private func entry(_ id: String, _ status: JobStatus = idle(at: 11)) -> JobEntry {
+private func entry(_ id: String, _ status: JobStatus = idle(at: 11), under heading: String? = nil) -> JobEntry {
     let settings = JobSettings(name: id, schedule: .hourly, cwd: "/tmp")
     let job = Job(id: job(id), enabled: true, armedAt: utc("2026-12-01T00:00:00Z"), settings: settings)
-    return JobEntry(job: job, status: status, newestRunNotSkipped: nil, newestRunWithSession: nil)
+    return JobEntry(
+        job: job, status: status, newestRunNotSkipped: nil, newestRunWithSession: nil, requestedHeading: heading.flatMap(HeadingID.init)
+    )
 }
 
 private func idle(at hour: Int) -> JobStatus {
@@ -92,6 +94,42 @@ extension Snapshot {
     #expect(shown.arrangement == arrangement("b", "going", "sooner", "later", headings: [heading("sre", "a")]))
 
     #expect(snapshot([entry("a"), entry("b"), entry("new", running)], arrangement("b", "a")).ids == ["b", "a", "new"])
+}
+
+@Test func aJobThatTheArrangementDoesNotHoldAndThatAsksForAHeadingShowsAtTheEndOfTheJobsUnderIt() {
+    let arranged = arrangement("a", headings: [heading("sre", "b"), heading("cost", "c")])
+    let entries = [
+        entry("a"), entry("b"), entry("c"), entry("later", idle(at: 20), under: "sre"), entry("sooner", idle(at: 12), under: "sre"),
+        entry("loose"),
+    ]
+    let shown = snapshot(entries, arranged)
+    #expect(shown.loose.map(\.id.rawValue) == ["a", "loose"])
+    #expect(shown.shownGroups == ["SRE: b sooner later", "COST: c"])
+    #expect(shown.arrangement == arrangement("a", "loose", headings: [heading("sre", "b", "sooner", "later"), heading("cost", "c")]))
+}
+
+@Test func aJobThatAsksForAHeadingAndNeedsAttentionShowsAtTheTopAndThenUnderTheHeading() {
+    let arranged = arrangement("a", headings: [heading("sre", "b")])
+    let blocked = snapshot([entry("a"), entry("b"), entry("new", attention, under: "sre")], arranged)
+    #expect(blocked.ids == ["new", "a", "b"])
+    #expect(blocked.shownGroups == ["SRE: b"])
+    #expect(snapshot([entry("a"), entry("b"), entry("new")], blocked.arrangement).shownGroups == ["SRE: b new"])
+}
+
+@Test func aJobThatAsksForAHeadingThatTheArrangementDoesNotHaveShowsWhereAJobThatAsksForNoneDoes() {
+    let arranged = arrangement("a", headings: [heading("sre", "b")])
+    let shown = snapshot([entry("a"), entry("b"), entry("new", under: "deleted")], arranged)
+    #expect(shown.loose.map(\.id.rawValue) == ["a", "new"])
+    #expect(shown.shownGroups == ["SRE: b"])
+    #expect(snapshot([entry("new", under: "sre")]).ids == ["new"])
+}
+
+@Test func aJobThatTheArrangementHoldsStaysWhereItIsWhicheverHeadingItAskedFor() {
+    let arranged = arrangement("a", headings: [heading("sre", "b"), heading("cost")])
+    let shown = snapshot([entry("a", under: "sre"), entry("b", under: "cost")], arranged)
+    #expect(shown.loose.map(\.id.rawValue) == ["a"])
+    #expect(shown.shownGroups == ["SRE: b", "COST: "])
+    #expect(shown.arrangement == arranged)
 }
 
 /// The first change starts from the arrangement of the snapshot, which holds every job where the panel shows it.

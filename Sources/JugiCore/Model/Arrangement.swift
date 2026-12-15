@@ -114,6 +114,15 @@ extension Arrangement {
         return next
     }
 
+    /// The arrangement with `job` after the last job under `heading`, or after the last job above every heading when
+    /// `heading` is nil or a heading that it does not hold. The same one when it holds the job already.
+    public func adding(_ job: JobID, under heading: HeadingID?) -> Arrangement {
+        guard !jobs.contains(job) else { return self }
+        var next = self
+        if !next.insert(job, at: .end(of: heading)) { _ = next.insert(job, at: .end(of: nil)) }
+        return next
+    }
+
     private func index(of heading: HeadingID) -> Int? {
         headings.firstIndex { $0.id == heading }
     }
@@ -217,6 +226,13 @@ extension Store {
         }
     }
 
+    /// The heading that the job's `place.json` asks the panel to show it under, or nil when the job has no such file or
+    /// it cannot be read.
+    public func requestedHeading(of id: JobID) -> HeadingID? {
+        guard let data = try? Files.read(placeFile(id)) else { return nil }
+        return (try? JSONDecoder().decode(PlaceRecord.self, from: data)).flatMap { HeadingID($0.heading) }
+    }
+
     private struct Record: Decodable {
         let loose: [String]
         let headings: [Heading]
@@ -226,5 +242,9 @@ extension Store {
             let name: String
             let jobs: [String]
         }
+    }
+
+    private struct PlaceRecord: Decodable {
+        let heading: String
     }
 }

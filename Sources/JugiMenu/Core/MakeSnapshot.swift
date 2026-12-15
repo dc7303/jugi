@@ -197,12 +197,13 @@ private func mark(_ status: JobStatus) -> Mark {
 }
 
 extension Arrangement {
-    /// The arrangement with each job of `entries` that it does not hold yet added after the jobs above the first heading,
-    /// in the automatic order among such jobs. So with nothing arranged, every job is in the automatic order.
+    /// The arrangement with each job of `entries` that it does not hold yet added after the jobs under the heading that
+    /// the job requested, or after the jobs above the first heading when the arrangement has no such heading, in the
+    /// automatic order among such jobs. So with nothing arranged, every job is in the automatic order.
     func holding(_ entries: [JobEntry]) -> Arrangement {
         let held = Set(jobs)
-        let added = entries.filter { !held.contains($0.job.id) }.sorted(by: order).map(\.job.id)
-        return Arrangement(loose: loose + added, headings: headings)
+        let added = entries.filter { !held.contains($0.job.id) }.sorted(by: order)
+        return added.reduce(self) { $0.adding($1.job.id, under: $1.requestedHeading) }
     }
 }
 
