@@ -322,7 +322,8 @@ final class AppModel {
         if let name { arrange(.renameHeading(id, to: name)) }
     }
 
-    /// Posts what the person has not been told yet: a run that blocked a job, and automatic runs that stopped working.
+    /// Posts what the person has not been told yet: a run that blocked a job, a run that failed or timed out, and
+    /// automatic runs that stopped working.
     private func tell(_ next: Snapshot, schedulerKnown: Bool) {
         guard let notifier, var teller else { return }
         let news = teller.news(in: next, schedulerKnown: schedulerKnown, awake: .now, switchOn: notificationsOn)
