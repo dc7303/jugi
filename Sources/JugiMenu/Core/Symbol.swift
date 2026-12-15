@@ -3,6 +3,7 @@ public enum Symbol: String, CaseIterable, Sendable {
     case clock
     case running = "clock.arrow.circlepath"
     case attention = "exclamationmark.triangle.fill"
+    case failed = "xmark.octagon.fill"
     case paused = "pause.circle"
     case add = "plus"
     case more = "ellipsis.circle"
@@ -15,6 +16,7 @@ extension Mark {
         case .attention: .attention
         case .running: .running
         case .idle: .clock
+        case .failed: .failed
         case .paused: .paused
         }
     }

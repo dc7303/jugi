@@ -95,8 +95,8 @@ final class AppModel {
     @ObservationIgnored private var askLaunchdAgain = false
     /// The app's own `jugi scheduler` command has ended, and its progress shows until launchd answers about the files it left.
     @ObservationIgnored private var changeEnded = false
-    /// The rows whose box of what went wrong the person opened.
-    @ObservationIgnored private var lastRunsOpen: Set<JobID> = []
+    /// What the person chose for the rows' boxes of what went wrong.
+    @ObservationIgnored private var boxes: [JobID: BoxChoice] = [:]
     /// What the app's own file gave when the app started, and after each change the arrangement that the app wrote there.
     @ObservationIgnored private var kept: Arrangement.Kept
 
@@ -197,8 +197,8 @@ final class AppModel {
             RunLoop.main.add(timer, forMode: .common)
             return timer
         }
-        let next = makeSnapshot(state, now: now, calendar: setup.calendar, open: lastRunsOpen, kept: kept)
-        lastRunsOpen = next.keepingOpen(lastRunsOpen)
+        let next = makeSnapshot(state, now: now, calendar: setup.calendar, boxes: boxes, kept: kept)
+        boxes = next.keeping(boxes)
         starting = starting.filter { id in next.rows.contains { $0.id == id && $0.mark != .running } }
         if let id = confirmingDelete, !next.rows.contains(where: { $0.id == id && $0.actions.contains(.delete) }) {
             confirmingDelete = nil
@@ -230,10 +230,10 @@ final class AppModel {
         case .delete:
             confirmingDelete = row.id
         case .showWhatWentWrong:
-            lastRunsOpen.insert(row.id)
+            boxes[row.id] = .shown
             reload()
         case .hideWhatWentWrong:
-            lastRunsOpen.remove(row.id)
+            boxes[row.id] = row.lastRun.map { .hidden($0.text.run) }
             reload()
         }
     }

@@ -499,14 +499,82 @@ func aLastLineThatTheEndThatIsReadCutsInsideAnEscapeSequenceIsShownOnce(_ sequen
 
         let state = home.state()
         #expect(state.entries.first?.newestRunWithSession == nil)
-        let row = try #require(makeSnapshot(state, now: now, calendar: utcCalendar, open: [id]).rows.first)
+        let row = try #require(makeSnapshot(state, now: now, calendar: utcCalendar).rows.first)
+        #expect(row.mark == .failed)
         #expect(row.line.hasSuffix("Last run failed (exit code 3)"))
         let box = try #require(row.lastRun)
+        #expect(box.isOpen)
         #expect(box.text.headline == "Failed with exit code 3")
         #expect(box.text.explanation == "Reading the costs. / aws: the SSO session has expired")
         #expect(box.text.run == failed)
         #expect(box.offersFolder && !box.offersConversation)
         #expect(row.actions == [.runNow, .pause, .edit, .showRunFolder, .hideWhatWentWrong, .delete])
+    }
+}
+
+/// The icon's look and the row of the job's only entry, with launchd not asked, so that the scheduler leaves the look alone.
+private func shown(_ home: Home) throws -> (look: IconLook, row: Row) {
+    let snapshot = makeSnapshot(home.state(launchd: nil), now: now, calendar: utcCalendar)
+    return (snapshot.look, try #require(snapshot.rows.first))
+}
+
+/// Status reads no skipped run, so a skipped run neither shows a failure nor clears one.
+@Test func aSkippedRunNeitherShowsNorClearsAFailure() throws {
+    try withTemporaryFolder { folder in
+        let home = Home(folder: folder)
+        let id = try home.add("daily-report", name: "Daily report")
+        let failed = try home.run(id, at: 10, .failed(exitCode: 1, message: "crashed"))
+        try home.run(id, at: 20, .skipped(.overlap))
+        try home.run(id, at: 30, .skipped(.stale))
+        var (look, row) = try shown(home)
+        #expect(look == .attention)
+        #expect(row.mark == .failed)
+        #expect(row.lastRun?.text.run == failed)
+        #expect(row.lastRun?.isOpen == true)
+
+        try home.run(id, at: 40, succeeded)
+        try home.run(id, at: 50, .skipped(.overlap))
+        (look, row) = try shown(home)
+        #expect(look == .normal)
+        #expect(row.mark == .idle)
+        #expect(row.lastRun == nil)
+    }
+}
+
+/// A pause moves `armedAt` past the failed run, so the run stops counting, as a block does, and the resume does not
+/// bring it back. The next run that fails or times out shows again, and a run that succeeds clears it.
+@Test func aPauseClearsAFailureAndTheNextFailureShowsAgainUntilARunSucceeds() throws {
+    try withTemporaryFolder { folder in
+        let home = Home(folder: folder)
+        let id = try home.add("daily-report", name: "Daily report")
+        let failed = try home.run(id, at: 10, .failed(exitCode: 1, message: "crashed"))
+        _ = try home.store.pauseJob(id, now: now)
+        var (look, row) = try shown(home)
+        #expect(look == .normal)
+        #expect(row.mark == .paused)
+        #expect(row.lastRun?.text.run == failed)
+        #expect(row.lastRun?.isOpen == false)
+        #expect(row.actions.contains(.showWhatWentWrong))
+
+        _ = try home.store.resumeJob(id, now: now)
+        (look, row) = try shown(home)
+        #expect(look == .normal)
+        #expect(row.mark == .idle)
+        #expect(row.lastRun?.isOpen == false)
+
+        // Runs that start a day after the job was added, which is after the resume.
+        let timedOut = try home.run(id, at: 24 * 60 + 40, .timedOut)
+        (look, row) = try shown(home)
+        #expect(look == .attention)
+        #expect(row.mark == .failed)
+        #expect(row.lastRun?.text.run == timedOut)
+        #expect(row.lastRun?.isOpen == true)
+
+        try home.run(id, at: 24 * 60 + 50, succeeded)
+        (look, row) = try shown(home)
+        #expect(look == .normal)
+        #expect(row.mark == .idle)
+        #expect(row.lastRun == nil)
     }
 }
 

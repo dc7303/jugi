@@ -62,9 +62,20 @@ private func scheduler(_ health: SchedulerHealth, _ launchd: LaunchdState = .loa
 
 private let working = scheduler(.ok)
 
-private func snapshot(_ entries: [JobEntry], problems: [String] = [], scheduler: SchedulerReport? = working, open: Set<JobID> = []) -> Snapshot {
-    makeSnapshot(MenuState(entries: entries, problems: problems, scheduler: scheduler, terminals: terminalOnly), now: now, calendar: newYork, open: open)
+private func snapshot(
+    _ entries: [JobEntry], problems: [String] = [], scheduler: SchedulerReport? = working, boxes: [JobID: BoxChoice] = [:]
+) -> Snapshot {
+    makeSnapshot(MenuState(entries: entries, problems: problems, scheduler: scheduler, terminals: terminalOnly), now: now, calendar: newYork, boxes: boxes)
 }
+
+/// The job of `entry` as after a pause or a resume that came after its last run, which moves `armedAt` past that run.
+private func armedAfterItsLastRun(_ entry: JobEntry) -> JobEntry {
+    var entry = entry
+    entry.job.armedAt = local("2026-12-09 09:00")
+    return entry
+}
+
+private let crashed = Outcome.failed(exitCode: 1, message: "crashed")
 
 private let off = scheduler(.off, .notLoaded)
 private let broken = scheduler(.broken([.heartbeatStale(last: nil)]))
@@ -86,6 +97,16 @@ private let lookCases: [LookCase] = [
     LookCase(name: "a running job looks running", entries: [entry("a", idle()), entry("b", running(since: now))], expected: .running),
     LookCase(name: "a job that needs attention wins over a running one",
              entries: [entry("a", running(since: now)), entry("b", attention())], expected: .attention),
+    LookCase(name: "a last run that failed needs the person", entries: [entry("a", idle(last: crashed))], expected: .attention),
+    LookCase(name: "a last run that timed out needs the person", entries: [entry("a", idle(last: .timedOut))], expected: .attention),
+    LookCase(name: "a last run that failed wins over a running job",
+             entries: [entry("a", running(since: now)), entry("b", idle(last: crashed))], expected: .attention),
+    LookCase(name: "a last run that was stopped or ended without a result looks normal",
+             entries: [entry("a", idle(last: Runner.interrupted)), entry("b", idle(last: .interrupted))], expected: .normal),
+    LookCase(name: "a paused job whose last run failed looks normal",
+             entries: [entry("a", enabled: false, .paused(last: lastRun(crashed)))], expected: .normal),
+    LookCase(name: "a last run that failed before a pause and a resume looks normal",
+             entries: [armedAfterItsLastRun(entry("a", idle(last: .timedOut)))], expected: .normal),
     LookCase(name: "automatic runs that are off need the person while a job is enabled",
              entries: [entry("a", idle())], scheduler: off, expected: .attention),
     LookCase(name: "automatic runs that are broken need the person while a job is enabled",
@@ -109,12 +130,14 @@ func theIconLook(_ test: LookCase) {
     #expect(snapshot(test.entries, problems: test.problems, scheduler: test.scheduler).look == test.expected)
 }
 
+/// A job whose last run failed waits for its next run as any idle job does.
 @Test func rowsGoAttentionThenRunningThenIdleByNextRunThenPausedAndTiesGoByNameThenID() {
     let tomorrow = local("2026-12-10 09:00")
     let entries = [
         entry("zeta", name: "Zeta", enabled: false, .paused),
         entry("beta", name: "beta", idle(next: tomorrow)),
         entry("gamma", name: "Gamma", idle(next: nil)),
+        entry("delta", name: "Delta", idle(next: local("2026-12-09 12:00"), last: crashed)),
         entry("alpha", name: "Alpha", idle(next: local("2026-12-09 12:00"))),
         entry("build-b", name: "Build B", running(since: now)),
         entry("report", name: "Report", attention()),
@@ -126,7 +149,7 @@ func theIconLook(_ test: LookCase) {
         entry("pause-a", name: "Archive", enabled: false, .paused),
     ]
     #expect(snapshot(entries).rows.map(\.id.rawValue) == [
-        "report", "build-a", "build-b", "alpha", "alpha-9", "alpha-10", "beta", "same-a", "same-b", "gamma", "pause-a", "zeta",
+        "report", "build-a", "build-b", "alpha", "delta", "alpha-9", "alpha-10", "beta", "same-a", "same-b", "gamma", "pause-a", "zeta",
     ])
 }
 
@@ -320,7 +343,7 @@ func theOpenRowShowsThePrecheckCommandThatRanOrSaysItIsTheCurrentOne(_ test: Pre
 }
 
 @Test func onlyARowThatNeedsAttentionHasABlock() {
-    let rows = snapshot([entry("a", idle()), entry("b", running(since: now)), entry("c", enabled: false, .paused)]).rows
+    let rows = snapshot([entry("a", idle()), entry("b", running(since: now)), entry("c", enabled: false, .paused), entry("d", idle(last: crashed))]).rows
     #expect(rows.allSatisfy { $0.block == nil })
 }
 
@@ -455,10 +478,10 @@ func theActionsOfARow(_ test: ActionCase) throws {
 @Test func aRowShowsTheJobsNameAndMark() {
     let rows = snapshot([
         entry("a", name: "Attention", attention()), entry("b", name: "Running", running(since: now)),
-        entry("c", name: "Idle", idle()), entry("d", name: "Paused", enabled: false, .paused),
+        entry("c", name: "Idle", idle()), entry("d", name: "Paused", enabled: false, .paused), entry("e", name: "Failed", idle(last: .timedOut)),
     ]).rows
-    #expect(rows.map(\.name) == ["Attention", "Running", "Idle", "Paused"])
-    #expect(rows.map(\.mark) == [.attention, .running, .idle, .paused])
+    #expect(rows.map(\.name) == ["Attention", "Running", "Failed", "Idle", "Paused"])
+    #expect(rows.map(\.mark) == [.attention, .running, .failed, .idle, .paused])
 }
 
 @Test func withNoJobsAndNoProblemsTheSnapshotSaysHowToStart() {
@@ -480,6 +503,8 @@ struct LastRunCase: CustomTestStringConvertible, Sendable {
     let explanation: String
     var fix: String?
     var time = "Ended yesterday 09:30"
+    /// The run failed or timed out by itself.
+    var failure = false
 
     var testDescription: String { name }
 }
@@ -501,29 +526,65 @@ private let lastRunCases: [LastRunCase] = [
     ),
     LastRunCase(
         name: "failed with an exit code", outcome: .failed(exitCode: 1, message: "claude exited with code 1 without a result."),
-        headline: "Failed with exit code 1", explanation: "claude exited with code 1 without a result."
+        headline: "Failed with exit code 1", explanation: "claude exited with code 1 without a result.", failure: true
     ),
     LastRunCase(
         name: "failed before the agent started", outcome: .failed(exitCode: nil, message: "claude is not on the PATH of your login shell."),
-        headline: "Failed", explanation: "claude is not on the PATH of your login shell."
+        headline: "Failed", explanation: "claude is not on the PATH of your login shell.", failure: true
     ),
     LastRunCase(name: "stopped", outcome: Runner.interrupted, headline: "Stopped", explanation: stopped),
     LastRunCase(
         name: "timed out", outcome: .timedOut, headline: "Timed out",
-        explanation: "The run went past the job's time limit, so jugi stopped it. The time limit is 60 minutes.", fix: moreTime
+        explanation: "The run went past the job's time limit, so jugi stopped it. The time limit is 60 minutes.", fix: moreTime, failure: true
     ),
     LastRunCase(name: "ended without a result", outcome: .interrupted, headline: "Ended without a result", explanation: noResult, time: "Started yesterday 09:30"),
 ]
 
-/// A pause or a resume clears the hold, and the line then names the last run only by its outcome, so the menu offers the box
-/// that says what went wrong, closed until the person opens it.
+/// A run that failed or timed out gives the row of a job that is not paused a red mark and shows its box by itself. The
+/// box has no Run again, because the job's runs are not on hold. Any other box is closed until the person opens it, as
+/// after a pause or a resume clears a block, and the line then names the last run only by its outcome.
 @Test(arguments: lastRunCases, [true, false])
-func aRowWhoseLastRunWentWrongOffersToShowWhatWentWrong(_ test: LastRunCase, enabled: Bool) throws {
+func aRowWhoseLastRunWentWrongHasTheBoxThatSaysWhatWentWrong(_ test: LastRunCase, enabled: Bool) throws {
     let status = enabled ? idle(last: test.outcome) : .paused(last: lastRun(test.outcome))
     let row = try #require(snapshot([entry("job", enabled: enabled, status)]).rows.first)
-    #expect(row.lastRun == LastRunText(text: BlockText(headline: test.headline, explanation: test.explanation, fix: test.fix, run: olderRunID), time: test.time))
-    #expect(row.actions == [.runNow, enabled ? .pause : .resume, .edit, .showWhatWentWrong, .delete])
+    let failed = enabled && test.failure
+    #expect(row.lastRun == LastRunText(
+        text: BlockText(headline: test.headline, explanation: test.explanation, fix: test.fix, run: olderRunID), time: test.time, isOpen: failed
+    ))
+    #expect(row.mark == (failed ? .failed : enabled ? .idle : .paused))
+    #expect(row.actions == [.runNow, enabled ? .pause : .resume, .edit, failed ? .hideWhatWentWrong : .showWhatWentWrong, .delete])
     #expect(row.block == nil)
+}
+
+/// Status counts only a run that ended after the job was last armed, as when a pause or a resume came after the failure.
+@Test(arguments: [crashed, .timedOut])
+func aFailureFromBeforeAPauseOrAResumeGetsNoRedMarkAndNoBoxByItself(_ outcome: Outcome) throws {
+    let shown = snapshot([armedAfterItsLastRun(entry("job", idle(last: outcome)))])
+    let row = try #require(shown.rows.first)
+    #expect(row.mark == .idle)
+    #expect(row.lastRun?.isOpen == false)
+    #expect(row.actions.contains(.showWhatWentWrong))
+    #expect(shown.look == .normal)
+}
+
+/// The red mark stays, and the box shows by itself again for the next run that fails or times out.
+@Test func aBoxThatThePersonHidStaysHiddenForItsRunOnly() throws {
+    let id = try JobID("job")
+    let hidden: [JobID: BoxChoice] = [id: .hidden(olderRunID)]
+    let failed = snapshot([entry("job", idle(last: crashed))], boxes: hidden)
+    let row = try #require(failed.rows.first)
+    #expect(row.mark == .failed)
+    #expect(row.lastRun?.isOpen == false)
+    #expect(row.actions == [.runNow, .pause, .edit, .showWhatWentWrong, .delete])
+    #expect(failed.look == .attention)
+    #expect(failed.keeping(hidden) == hidden)
+    #expect(snapshot([entry("job", idle(last: crashed))], boxes: [id: .shown]).rows.first?.lastRun?.isOpen == true)
+
+    let newer = LastRun(runID: runID, outcome: .timedOut, endedAt: local("2026-12-09 09:50"))
+    let next = snapshot([entry("job", .idle(last: newer, nextFire: local("2026-12-09 11:00")))], boxes: hidden)
+    #expect(next.rows.first?.lastRun?.isOpen == true)
+    #expect(next.keeping(hidden).isEmpty)
+    #expect(snapshot([entry("job", running(since: now))], boxes: hidden).keeping(hidden).isEmpty)
 }
 
 @Test(arguments: [1, 90])
@@ -565,18 +626,18 @@ private let noBoxCases: [NoBoxCase] = [
 /// A job that needs attention already shows its block, and a running row's line names no last run.
 @Test(arguments: noBoxCases)
 func aRowOffersNoBoxWhenItsLastRunSucceededOrWasSkippedOrTheJobIsRunningOrNeedsAttention(_ test: NoBoxCase) throws {
-    for open in [[], [test.entry.job.id]] as [Set<JobID>] {
-        let row = try #require(snapshot([test.entry], open: open).rows.first)
+    for boxes in [[:], [test.entry.job.id: .shown]] as [[JobID: BoxChoice]] {
+        let row = try #require(snapshot([test.entry], boxes: boxes).rows.first)
         #expect(row.lastRun == nil)
         #expect(!row.actions.contains(.showWhatWentWrong) && !row.actions.contains(.hideWhatWentWrong))
     }
 }
 
 @Test func anOpenBoxIsOpenAndItsItemHidesIt() throws {
-    let failed = entry("job", idle(last: .failed(exitCode: 1, message: "crashed")), notSkipped: olderRunID)
-    let other = entry("other", idle(last: .failed(exitCode: 1, message: "crashed")))
-    let closed = snapshot([failed, other])
-    let open = snapshot([failed, other], open: [failed.job.id])
+    let interrupted = entry("job", idle(last: Runner.interrupted), notSkipped: olderRunID)
+    let other = entry("other", idle(last: Runner.interrupted))
+    let closed = snapshot([interrupted, other])
+    let open = snapshot([interrupted, other], boxes: [interrupted.job.id: .shown])
     #expect(closed.rows.map { $0.lastRun?.isOpen } == [false, false])
     #expect(open.rows.map { $0.lastRun?.isOpen } == [true, false])
     #expect(closed.rows.first?.actions == [.runNow, .pause, .edit, .showRunFolder, .showWhatWentWrong, .delete])
@@ -615,17 +676,18 @@ func theBoxOffersTheConversationAndTheFolderOfItsOwnRun(_ test: OfferCase) throw
 /// The run that is going has no box, but its row keeps the box open, so that the box describes that run when it ends.
 @Test func anOpenBoxStaysOpenWhileTheJobRunsAndThenDescribesTheNewerRun() throws {
     let id = try JobID("job")
-    let failed = snapshot([entry("job", idle(last: .failed(exitCode: 1, message: "crashed")))], open: [id])
-    #expect(failed.keepingOpen([id]) == [id])
-    let going = snapshot([entry("job", running(since: now))], open: failed.keepingOpen([id]))
+    let shown: [JobID: BoxChoice] = [id: .shown]
+    let interrupted = snapshot([entry("job", idle(last: Runner.interrupted))], boxes: shown)
+    #expect(interrupted.keeping(shown) == shown)
+    let going = snapshot([entry("job", running(since: now))], boxes: interrupted.keeping(shown))
     #expect(going.rows.first?.lastRun == nil)
-    #expect(going.keepingOpen(failed.keepingOpen([id])) == [id])
-    let newer = LastRun(runID: runID, outcome: .timedOut, endedAt: local("2026-12-09 09:50"))
-    let ended = try #require(snapshot([entry("job", .idle(last: newer, nextFire: local("2026-12-09 11:00")))], open: going.keepingOpen([id])).rows.first)
+    #expect(going.keeping(interrupted.keeping(shown)) == shown)
+    let newer = LastRun(runID: runID, outcome: .interrupted, endedAt: local("2026-12-09 09:50"))
+    let ended = try #require(snapshot([entry("job", .idle(last: newer, nextFire: local("2026-12-09 11:00")))], boxes: going.keeping(shown)).rows.first)
     #expect(ended.lastRun?.isOpen == true)
     #expect(ended.lastRun?.text.run == runID)
-    #expect(ended.lastRun?.text.headline == "Timed out")
-    #expect(ended.lastRun?.time == "Ended today 09:50")
+    #expect(ended.lastRun?.text.headline == "Ended without a result")
+    #expect(ended.lastRun?.time == "Started today 09:50")
 }
 
 struct ClosingCase: CustomTestStringConvertible, Sendable {
@@ -646,23 +708,26 @@ private let closingCases: [ClosingCase] = [
 @Test(arguments: closingCases)
 func theBoxClosesWhenTheRowNoLongerHasOne(_ test: ClosingCase) throws {
     let id = try JobID("job")
-    #expect(snapshot(test.entries, open: [id]).keepingOpen([id]).isEmpty)
+    #expect(snapshot(test.entries, boxes: [id: .shown]).keeping([id: .shown]).isEmpty)
 }
 
 @Test func aBoxThatThePersonDidNotOpenStaysClosed() {
-    #expect(snapshot([entry("job", idle(last: .timedOut)), entry("b", running(since: now))]).keepingOpen([]).isEmpty)
+    let shown = snapshot([entry("job", idle(last: Runner.interrupted)), entry("b", running(since: now))])
+    #expect(shown.rows.first { $0.id.rawValue == "job" }?.lastRun?.isOpen == false)
+    #expect(shown.keeping([:]).isEmpty)
 }
 
-/// What --dump-state prints for a row's box, with the keys in a fixed order.
+/// What --dump-state prints for a row's mark and box, with the keys in a fixed order.
 @Test func theJSONOfARowHasItsBoxOfWhatWentWrong() throws {
-    let failed = entry("job", idle(last: .failed(exitCode: 1, message: "crashed")), notSkipped: olderRunID)
+    let failed = entry("job", idle(last: crashed), notSkipped: olderRunID)
     guard case .object(let shown) = snapshot([failed]).json, case .array(let rows)? = shown.first(where: { $0.key == "rows" })?.value,
           case .object(let row)? = rows.first, let box = row.first(where: { $0.key == "lastRun" })?.value
     else { throw Failure("the snapshot JSON has no rows.0.lastRun") }
+    #expect(row.first { $0.key == "mark" }?.value.serialized(expandedLevels: 0) == #""failed""#)
     #expect(box.serialized(expandedLevels: 0) == """
         {"text": {"headline": "Failed with exit code 1", "explanation": "crashed", "fix": null, "command": null, \
         "commandIsCurrent": false, "run": "20261208T143000Z-s"}, "time": "Ended yesterday 09:30", \
-        "offersConversation": false, "offersFolder": true, "open": false}
+        "offersConversation": false, "offersFolder": true, "open": true}
         """)
     #expect(row.map(\.key) == ["id", "name", "mark", "line", "lastRun", "block", "newestRunNotSkipped", "newestRunWithSession", "actions"])
 }

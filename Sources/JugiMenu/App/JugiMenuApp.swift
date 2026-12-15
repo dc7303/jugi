@@ -86,6 +86,7 @@ extension Mark {
         switch self {
         case .attention: .orange
         case .running: .accentColor
+        case .failed: .red
         case .idle, .paused: .secondary
         }
     }
@@ -95,6 +96,7 @@ extension Mark {
         case .attention: "Needs attention"
         case .running: "Running"
         case .idle: "Waiting"
+        case .failed: "Last run failed"
         case .paused: "Paused"
         }
     }
