@@ -63,6 +63,12 @@ struct JobFormView: View {
                     TextField("ID", text: $form.id, prompt: Text("Made from the name"))
                         .disabled(form.editing != nil)
                     problem(.id)
+                    if !form.headings.isEmpty {
+                        Picker("Heading", selection: $form.heading) {
+                            Text("No heading").tag(HeadingID?.none)
+                            ForEach(form.headings) { Text($0.name).tag(HeadingID?.some($0.id)) }
+                        }
+                    }
                     Picker("Agent", selection: $form.agent) {
                         ForEach(form.agentChoices, id: \.self) { Text($0.rawValue).tag($0) }
                     }

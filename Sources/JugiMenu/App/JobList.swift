@@ -174,7 +174,8 @@ private struct DropLine: View {
     }
 }
 
-/// A heading as the title of the rows under it, with its menu. The person presses its name to drag it with its rows.
+/// A heading as the title of the rows under it, with a button that adds a job under it and its menu. The person presses
+/// its name to drag it with its rows. The question that a delete asks shows under it.
 private struct HeadingView: View {
     let group: RowGroup
     let model: AppModel
@@ -183,6 +184,22 @@ private struct HeadingView: View {
     private static let fieldInset: CGFloat = 6
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            title
+            if model.confirmingDelete == .heading(group.id), let question = model.snapshot.deleteQuestion(for: group.id) {
+                DeleteConfirmation(question: question) {
+                    model.confirmingDelete = nil
+                } delete: {
+                    model.deleteHeading(group.id, asked: true)
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .padding(.bottom, 2)
+    }
+
+    private var title: some View {
         HStack(spacing: 8) {
             if model.renaming == group.id {
                 // The field's border stands out to the left, so that the name stays where it was.
@@ -201,6 +218,10 @@ private struct HeadingView: View {
                     .accessibilityAddTraits(.isHeader)
                     .modifier(MoveActions(item: .heading(group.id), model: model))
             }
+            Button { model.newJob(under: group.id) } label: { Image(.add) }
+                .buttonStyle(.borderless)
+                .help("Add a job under \(group.name)")
+                .accessibilityLabel("Add a job under \(group.name)")
             Menu {
                 HeadingMenu(group: group, model: model)
             } label: {
@@ -212,20 +233,19 @@ private struct HeadingView: View {
             .accessibilityLabel("Actions for the heading \(group.name)")
         }
         .frame(height: 22)
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
-        .padding(.bottom, 2)
     }
 }
 
-/// The items of a heading's menu.
+/// The items of a heading's menu. Delete Heading asks first when a job that the panel shows is under the heading.
 struct HeadingMenu: View {
     let group: RowGroup
     let model: AppModel
 
     var body: some View {
         Button("Rename Heading") { model.renaming = group.id }
-        Button("Delete Heading") { model.arrange(.deleteHeading(group.id)) }
+        Button(model.snapshot.deleteQuestion(for: group.id) == nil ? "Delete Heading" : "Delete Heading…") {
+            model.deleteHeading(group.id)
+        }
     }
 }
 

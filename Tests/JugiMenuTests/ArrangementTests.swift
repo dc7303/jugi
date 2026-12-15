@@ -215,6 +215,56 @@ func aChangeMoves(_ test: MoveCase) {
     }
 }
 
+@Test func moveToOffersTheJobsAboveEveryHeadingAndEachHeadingButWhereTheJobIs() {
+    let shown = snapshot(["a", "b", "c", "d", "e"].map { entry($0) }, start)
+    #expect(shown.moveTargets(of: job("a")).map(\.title) == ["SRE", "COST", "NONE"])
+    #expect(shown.moveTargets(of: job("c")).map(\.title) == ["No heading", "COST", "NONE"])
+    #expect(shown.moveTargets(of: job("e")).map(\.title) == ["No heading", "SRE", "NONE"])
+    #expect(shown.moveTargets(of: job("e")).map(\.id) == [nil, sre, none])
+    #expect(snapshot([entry("a"), entry("b")], arrangement("a", "b")).moveTargets(of: job("a")).isEmpty)
+    #expect(snapshot([entry("a"), entry("b")]).moveTargets(of: job("a")).isEmpty)
+}
+
+@Test func moveToMovesAJobAfterTheLastJobOfAHeadingOrAfterTheLastJobAboveEveryHeading() throws {
+    let shown = snapshot(["a", "b", "c", "d", "e"].map { entry($0) }, start)
+    func moving(_ id: String, to title: String) throws -> Arrangement {
+        let target = try #require(shown.moveTargets(of: job(id)).first { $0.title == title })
+        return shown.arrangement.applying(target.change)
+    }
+    #expect(try moving("a", to: "SRE") == arrangement("b", headings: [heading("sre", "c", "d", "a"), heading("cost", "e"), heading("none")]))
+    #expect(try moving("c", to: "No heading") == arrangement("a", "b", "c", headings: [heading("sre", "d"), heading("cost", "e"), heading("none")]))
+    #expect(try moving("e", to: "NONE") == arrangement("a", "b", headings: [heading("sre", "c", "d"), heading("cost"), heading("none", "e")]))
+}
+
+@Test func aJobThatNeedsAttentionMovesAndShowsInItsNewPlaceOnceItNoLongerNeedsAttention() throws {
+    let blocked = snapshot([entry("a"), entry("b"), entry("c", attention), entry("d"), entry("e")], start)
+    let target = try #require(blocked.moveTargets(of: job("c")).first { $0.title == "COST" })
+    let moved = blocked.arrangement.applying(target.change)
+    let stillBlocked = snapshot([entry("a"), entry("b"), entry("c", attention), entry("d"), entry("e")], moved)
+    #expect(stillBlocked.ids == ["c", "a", "b", "d", "e"])
+    #expect(stillBlocked.shownGroups == ["SRE: d", "COST: e", "NONE: "])
+    #expect(snapshot(["a", "b", "c", "d", "e"].map { entry($0) }, moved).shownGroups == ["SRE: d", "COST: e c", "NONE: "])
+}
+
+@Test func deletingAHeadingAsksFirstWhenAJobThatShowsIsUnderItAndSaysWhereTheJobsGo() {
+    let arranged = arrangement("a", headings: [heading("sre", "b", "c"), heading("cost", "d"), heading("ops", "e", "f"), heading("none")])
+    let shown = snapshot(["a", "b", "c", "d", "e", "f"].map { entry($0) }, arranged)
+    #expect(shown.deleteQuestion(for: sre) == "Delete the heading SRE? Its 2 jobs stay, with no heading.")
+    #expect(shown.deleteQuestion(for: cost) == "Delete the heading COST? Its job stays and moves under SRE.")
+    #expect(shown.deleteQuestion(for: HeadingID("ops")!) == "Delete the heading OPS? Its 2 jobs stay and move under COST.")
+    #expect(shown.deleteQuestion(for: none) == nil)
+    #expect(shown.deleteQuestion(for: HeadingID("unknown")!) == nil)
+    let first = snapshot(["a", "b"].map { entry($0) }, arrangement("a", headings: [heading("sre", "b")]))
+    #expect(first.deleteQuestion(for: sre) == "Delete the heading SRE? Its job stays, with no heading.")
+}
+
+@Test func aJobThatNeedsAttentionCountsForTheQuestionAndAJobThatIsGoneDoesNot() {
+    let arranged = arrangement("a", headings: [heading("sre", "b"), heading("cost", "c", "deleted"), heading("gone", "deleted-too")])
+    let shown = snapshot([entry("a"), entry("b"), entry("c", attention)], arranged)
+    #expect(shown.deleteQuestion(for: cost) == "Delete the heading COST? Its job stays and moves under SRE.")
+    #expect(shown.deleteQuestion(for: HeadingID("gone")!) == nil)
+}
+
 private let unchangingCases: [MoveCase] = [
     MoveCase(name: "a job above itself", change: .move(job("c"), to: .before(job("c"))), expected: start),
     MoveCase(name: "a job to where it is, at the end", change: .move(job("d"), to: .end(of: sre)), expected: start),

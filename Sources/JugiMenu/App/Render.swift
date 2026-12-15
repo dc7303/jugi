@@ -47,18 +47,30 @@ func render(to folder: URL, setup: AppSetup) throws -> [URL] {
     if let row = model.snapshot.rows.first(where: { $0.actions.contains(.openConversation) }) {
         try draw("menu-row.png", menuItems(RowMenu(row: row, model: model)))
     }
+    // The items of Move to in the menu of the first row under a heading.
+    if let row = model.snapshot.groups.flatMap(\.rows).first {
+        try draw("menu-move-to.png", menuItems(MoveToItems(targets: model.snapshot.moveTargets(of: row.id), model: model)))
+    }
     if let group = model.snapshot.groups.first {
         try draw("menu-heading.png", menuItems(HeadingMenu(group: group, model: model)))
         // While the person types the heading's name in place, after Rename Heading.
         model.renaming = group.id
         try draw("panel-renaming.png", PanelView(model: model).background(Color(nsColor: .windowBackgroundColor)))
         model.renaming = nil
+        // The form that the heading's + opens.
+        try draw("form-new-heading.png", size: FormWindow.size, formView(JobForm(headings: model.snapshot.arrangement.headings, under: group.id), advanced: false, setup: setup))
         // While the person drags the last row above the headings to right under the first heading.
         if let row = model.snapshot.loose.last {
             let url = folder.appending(component: "panel-dragging.png")
             try drawDrag(of: row, under: group, in: PanelView(model: model).background(Color(nsColor: .windowBackgroundColor)), to: url)
             pictures.append(url)
         }
+    }
+    // What Delete Heading asks under the first heading that holds a job.
+    if let group = model.snapshot.groups.first(where: { model.snapshot.deleteQuestion(for: $0.id) != nil }) {
+        model.deleteHeading(group.id)
+        try draw("panel-delete-heading.png", PanelView(model: model).background(Color(nsColor: .windowBackgroundColor)))
+        model.confirmingDelete = nil
     }
     // While jugi scheduler runs: on from the notice when there is one, and off from the menu when there is none.
     model.schedulerChange = model.snapshot.notice == nil ? .off : .on
@@ -78,7 +90,7 @@ func render(to folder: URL, setup: AppSetup) throws -> [URL] {
         }
         try draw("row-last-run-\(row.id).png", RowView(row: open, model: model).frame(width: PanelView.width).background(Color(nsColor: .windowBackgroundColor)))
     }
-    try draw("form-new.png", size: FormWindow.size, formView(JobForm(), advanced: false, setup: setup))
+    try draw("form-new.png", size: FormWindow.size, formView(JobForm(headings: model.snapshot.arrangement.headings), advanced: false, setup: setup))
     let tall = NSSize(width: FormWindow.size.width, height: 1000)
     // A new command job, with Advanced open to show which fields of an agent it hides.
     var command = JobForm()

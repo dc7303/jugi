@@ -59,6 +59,20 @@ struct AppSetup: Sendable {
     }
 }
 
+/// What the panel asks about before it deletes it, under its row or its heading.
+enum Deletion: Equatable {
+    case job(JobID)
+    case heading(HeadingID)
+
+    /// Whether `snapshot` still gives the question: the job's row offers Delete, or the heading holds a job that shows.
+    func asks(in snapshot: Snapshot) -> Bool {
+        switch self {
+        case .job(let id): snapshot.rows.contains { $0.id == id && $0.actions.contains(.delete) }
+        case .heading(let id): snapshot.deleteQuestion(for: id) != nil
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class AppModel {
@@ -66,7 +80,8 @@ final class AppModel {
     private(set) var snapshot: Snapshot
     var banner: Banner?
     private(set) var starting: Set<JobID> = []
-    var confirmingDelete: JobID?
+    /// The job or the heading whose delete the panel asks about.
+    var confirmingDelete: Deletion?
     /// The heading whose name the person types in place.
     var renaming: HeadingID?
     /// The change that `jugi scheduler` is making while it runs.
@@ -200,9 +215,7 @@ final class AppModel {
         let next = makeSnapshot(state, now: now, calendar: setup.calendar, open: lastRunsOpen, kept: kept)
         lastRunsOpen = next.keepingOpen(lastRunsOpen)
         starting = starting.filter { id in next.rows.contains { $0.id == id && $0.mark != .running } }
-        if let id = confirmingDelete, !next.rows.contains(where: { $0.id == id && $0.actions.contains(.delete) }) {
-            confirmingDelete = nil
-        }
+        if let deletion = confirmingDelete, !deletion.asks(in: next) { confirmingDelete = nil }
         if let id = renaming, !next.groups.contains(where: { $0.id == id }) { renaming = nil }
         tell(next, schedulerKnown: state.scheduler != nil)
         guard next != snapshot else { return }
@@ -228,7 +241,7 @@ final class AppModel {
                 NSWorkspace.shared.activateFileViewerSelecting([setup.store.runFolder(run, of: row.id)])
             }
         case .delete:
-            confirmingDelete = row.id
+            confirmingDelete = .job(row.id)
         case .showWhatWentWrong:
             lastRunsOpen.insert(row.id)
             reload()
@@ -310,6 +323,17 @@ final class AppModel {
         reload()
     }
 
+    /// Deletes the heading at once when no job that the panel shows is under it, and otherwise asks first, under the
+    /// heading. `asked` is for the answer to that question.
+    func deleteHeading(_ id: HeadingID, asked: Bool = false) {
+        if !asked, snapshot.deleteQuestion(for: id) != nil {
+            confirmingDelete = .heading(id)
+            return
+        }
+        if confirmingDelete == .heading(id) { confirmingDelete = nil }
+        arrange(.deleteHeading(id))
+    }
+
     /// Adds a heading at the end of the list, and lets the person type its name at once.
     func addHeading() {
         let id = HeadingID.random()
@@ -380,8 +404,9 @@ final class AppModel {
         readLoginStatus()
     }
 
-    func newJob() {
-        form.show(JobForm(), model: self)
+    /// Opens the form of a new job, with `heading` chosen, or no heading.
+    func newJob(under heading: HeadingID? = nil) {
+        form.show(JobForm(headings: snapshot.arrangement.headings, under: heading), model: self)
     }
 
     func openSettings() {
