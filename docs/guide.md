@@ -2,7 +2,7 @@
 
 jugi runs Claude Code, Codex, and shell commands on a schedule on your Mac and shows the state of each job in the menu bar. This guide shows how to install jugi, add a job, and read the menu bar. It also shows how to fix a blocked run, find what a run did, change the settings, and remove jugi. It assumes no programming knowledge and explains each term where the term first appears.
 
-jugi is pre-release. This guide describes version `0.1.0-beta.1`, which you build from its source. For details that the guide leaves out, see the reference pages: [Files](reference/files.md), [Scheduler](reference/scheduler.md), and [Menu bar app](reference/menubar.md).
+jugi is pre-release. This guide describes version `0.1.0-beta.2`, which you build from its source. For details that the guide leaves out, see the reference pages: [Files](reference/files.md), [Scheduler](reference/scheduler.md), and [Menu bar app](reference/menubar.md).
 
 ## What jugi does
 
@@ -72,7 +72,7 @@ jugi has no build to download, so these steps build it from its source.
    ```
 
    ```text
-   0.1.0-beta.1
+   0.1.0-beta.2
    ```
 
 ### Update jugi
@@ -89,7 +89,7 @@ To get a newer jugi, build it again from the newest source.
 
 3. Open `Jugi.app` again.
 
-Your jobs and their runs stay, because jugi keeps them outside the app, in the folder `~/.jugi`.
+Your jobs and their runs stay, because jugi keeps them outside the app, in the folder `~/.jugi`. Automatic runs need no step of their own. launchd starts the `jugi` inside `Jugi.app` for each tick, so the next tick uses the new build.
 
 ## Turn on automatic runs
 
