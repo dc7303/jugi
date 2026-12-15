@@ -176,8 +176,8 @@ private func lastRunText(_ entry: JobEntry, words: TimeWords, box: BoxChoice?, o
 }
 
 private let stopped = """
-    Something stopped the run before it finished, such as the Mac shutting down or restarting, or Control-C in the terminal \
-    that started it.
+    Something stopped the run before it finished, such as Stop run, jugi stop, the Mac shutting down or restarting, or \
+    Control-C in the terminal that started it.
     """
 
 private let noResult = """

@@ -531,8 +531,8 @@ struct LastRunCase: CustomTestStringConvertible, Sendable {
 }
 
 private let stopped = """
-    Something stopped the run before it finished, such as the Mac shutting down or restarting, or Control-C in the terminal \
-    that started it.
+    Something stopped the run before it finished, such as Stop run, jugi stop, the Mac shutting down or restarting, or \
+    Control-C in the terminal that started it.
     """
 private let noResult = """
     The run stopped without recording how it ended, so jugi does not know what happened. Runs end this way when the Mac loses \
