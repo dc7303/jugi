@@ -6,7 +6,7 @@ The menu bar app shows every job of one jugi home, flags a job whose runs are on
 
 `scripts/install.sh [--no-open] [folder]` installs `Jugi.app` in the folder, `/Applications` by default, and opens it. Other arguments print the usage, and the script exits with code 64. It takes these steps and stops with an error at the first that fails:
 
-1. It checks that `xcrun swift --version` reports Swift 6.0 or later.
+1. It checks that `swift --version` reports Swift 6.0 or later. `scripts/bundle-app.sh` builds with that `swift`, the first in `PATH`.
 2. It builds the app with `scripts/bundle-app.sh` in `.build/staging` of the package, so a failed build leaves the installed app as it was.
 3. It moves the new app into the folder as `.Jugi.app.new`.
 4. It sends SIGTERM to the app that runs from `<folder>/Jugi.app` and waits up to 10 seconds for the app to end. The app handles SIGTERM as **Quit jugi**. The script finds the app by the path of its executable, so an app that runs from another folder goes on running.

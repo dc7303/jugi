@@ -18,7 +18,7 @@ fi
 [ $# -le 1 ] || usage
 case ${1-} in -*) usage ;; esac
 
-toolchain=$(xcrun swift --version 2>&1) || true
+toolchain=$(swift --version 2>&1) || true
 case $toolchain in
 *"Swift version "[6-9].* | *"Swift version "[1-9][0-9].*) ;;
 *)
