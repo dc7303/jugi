@@ -40,7 +40,7 @@ xcode-select --install
 
 ## Install jugi
 
-jugi has no build to download, so these steps build it from its source.
+jugi has no build to download, so a script builds it from its source and installs it.
 
 1. Open Terminal.
 2. Download the source of jugi, and go into its folder.
@@ -50,22 +50,32 @@ jugi has no build to download, so these steps build it from its source.
    cd jugi
    ```
 
-3. Build jugi. The script puts `Jugi.app` in your Applications folder and prints `/Applications/Jugi.app` when it is done. The build takes a few minutes.
+3. Run the install script. The build takes a few minutes.
 
    ```sh
-   scripts/bundle-app.sh /Applications
+   scripts/install.sh
    ```
 
-4. Open `Jugi.app` from your Applications folder. The jugi icon appears in the menu bar. jugi has no Dock icon.
-5. Let Terminal find the `jugi` command. The command is inside `Jugi.app`. This line adds its folder to `PATH`, the list of folders where Terminal looks for commands.
+   The script puts `Jugi.app` in your Applications folder and opens it. The jugi icon appears in the menu bar. jugi has no Dock icon. The script prints what it does:
+
+   ```text
+   Building jugi. This takes a few minutes.
+   Added /Applications/Jugi.app/Contents/MacOS to PATH in /Users/you/.zshrc. Open a new Terminal window to use the jugi command.
+   Installed jugi 0.1.0-beta.2 in /Applications/Jugi.app.
+   Automatic runs are off. To turn them on, click the jugi icon in the menu bar and click Turn on, or run jugi scheduler on.
+   ```
+
+   The `Added` line is about the `jugi` command, which is inside `Jugi.app`. So that Terminal finds the command, the script added its folder to `PATH`, the list of folders where Terminal looks for commands. It wrote this line at the end of `~/.zshrc`, the file that zsh reads each time a Terminal window opens:
 
    ```sh
-   echo 'export PATH="$PATH:/Applications/Jugi.app/Contents/MacOS"' >> ~/.zshrc
+   export PATH="$PATH:/Applications/Jugi.app/Contents/MacOS"
    ```
 
-   The line goes into `~/.zshrc`, the file that zsh reads each time a Terminal window opens. zsh is the program that reads your commands in Terminal, unless you chose another one.
+   zsh is the program that reads your commands in Terminal, unless you chose another one. If you chose another one, the script prints this line and does not write it. Add the line to the startup file of that program.
 
-6. Open a new Terminal window, and check that the command works.
+   If your developer tools are missing or older than the ones that [Before you install](#before-you-install) names, the script says so and stops.
+
+4. Open a new Terminal window, and check that the command works.
 
    ```sh
    jugi --version
@@ -77,17 +87,14 @@ jugi has no build to download, so these steps build it from its source.
 
 ### Update jugi
 
-To get a newer jugi, build it again from the newest source.
+To get a newer jugi, download the newest source, and run the install script again. In Terminal, go into the `jugi` folder that you downloaded, and run these commands:
 
-1. Click the jugi icon, open the menu at the top of the panel, and choose **Quit jugi**.
-2. In Terminal, go into the `jugi` folder that you downloaded, and build again. The script replaces the `Jugi.app` in your Applications folder.
+```sh
+git pull
+scripts/install.sh
+```
 
-   ```sh
-   git pull
-   scripts/bundle-app.sh /Applications
-   ```
-
-3. Open `Jugi.app` again.
+The script builds the new jugi, quits the menu bar app, puts the new `Jugi.app` in place of the old one, and opens it. If the build fails, the old `Jugi.app` stays as it was. The script does not write the `PATH` line a second time.
 
 Your jobs and their runs stay, because jugi keeps them outside the app, in the folder `~/.jugi`. Automatic runs need no step of their own. launchd starts the `jugi` inside `Jugi.app` for each tick, so the next tick uses the new build.
 
@@ -552,7 +559,7 @@ A line that starts with `FAIL` names a problem and what fixes it. `jugi schedule
 | A run failed, and the message says that the working folder does not exist. | Create the folder, or choose another folder with **Edit…**. |
 | The panel lists a file under "jugi could not read some files". | Do what the line says. For a file that is not valid JSON, the line says "Fix the file by hand, or remove it." |
 | No notification appears. | Only `Jugi.app` posts notifications, so it must be open. Check that notifications are on, and that macOS allows them, as [Change the settings of the menu bar app](#change-the-settings-of-the-menu-bar-app) describes. |
-| Terminal does not find `jugi`. | Do step 5 of [Install jugi](#install-jugi) again, and open a new Terminal window. |
+| Terminal does not find `jugi`. | Open a new Terminal window. If Terminal still does not find it, run `scripts/install.sh` again in the `jugi` folder. The script writes the `PATH` line that [Install jugi](#install-jugi) shows when `~/.zshrc` does not have it. |
 
 ## Remove jugi
 
@@ -581,7 +588,7 @@ A line that starts with `FAIL` names a problem and what fixes it. `jugi schedule
    rm -rf ~/Library/Application\ Support/io.github.dc7303.jugi.menu
    ```
 
-7. Remove the line that step 5 of [Install jugi](#install-jugi) added to `~/.zshrc`. This command opens the file in TextEdit:
+7. Remove the line that the install script added to `~/.zshrc`, the line that names `/Applications/Jugi.app/Contents/MacOS`. This command opens the file in TextEdit:
 
    ```sh
    open -e ~/.zshrc

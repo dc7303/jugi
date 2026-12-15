@@ -23,7 +23,7 @@ swift build
 swift test
 ```
 
-`swift run jugi --version` prints the version. To start the menu bar app, run `scripts/bundle-app.sh` and open the `Jugi.app` whose path it prints, or run `swift run JugiMenu` after `swift build`. Only `Jugi.app` posts notifications and can start at login, because macOS offers both only to an app in a bundle. Both are switches in the app's Settings window, which **Settings…** in its menu opens.
+`swift run jugi --version` prints the version. To start the menu bar app, run `scripts/install.sh`, which builds `Jugi.app`, installs it in `/Applications`, and opens it, or run `swift run JugiMenu` after `swift build`. Only `Jugi.app` posts notifications and can start at login, because macOS offers both only to an app in a bundle. Both are switches in the app's Settings window, which **Settings…** in its menu opens.
 
 ## License
 

@@ -4,7 +4,18 @@ The menu bar app shows every job of one jugi home, flags a job whose runs are on
 
 ## Starting the app
 
-`scripts/bundle-app.sh` builds the release binaries and assembles `Jugi.app` in the package's `.build` folder, or in the folder given as its argument, and prints its path. Open that app to start it. During development, `swift build` followed by `swift run JugiMenu` starts the same app.
+`scripts/install.sh [--no-open] [folder]` installs `Jugi.app` in the folder, `/Applications` by default, and opens it. Other arguments print the usage, and the script exits with code 64. It takes these steps and stops with an error at the first that fails:
+
+1. It checks that `swift --version` reports Swift 6.0 or later. `scripts/bundle-app.sh` builds with that `swift`, the first in `PATH`.
+2. It builds the app with `scripts/bundle-app.sh` in `.build/staging` of the package, so a failed build leaves the installed app as it was.
+3. It moves the new app into the folder as `.Jugi.app.new`.
+4. It sends SIGTERM to the app that runs from `<folder>/Jugi.app` and waits up to 10 seconds for the app to end. The app handles SIGTERM as **Quit jugi**. The script finds the app by the path of its executable, so an app that runs from another folder goes on running.
+5. It renames the old app to `.Jugi.app.old`, renames `.Jugi.app.new` to `Jugi.app`, and deletes the old app. Between the two renames, the folder has no `Jugi.app`, and a tick that launchd starts then finds no program. A later run deletes a `.Jugi.app.new` or `.Jugi.app.old` that an interrupted run left.
+6. It opens the app, unless `--no-open` comes before the folder.
+7. When `$SHELL` names zsh and the `.zshrc` in `$ZDOTDIR`, or in the home folder when `ZDOTDIR` is unset, does not contain `<folder>/Jugi.app/Contents/MacOS`, it appends `export PATH="$PATH:<folder>/Jugi.app/Contents/MacOS"` to that file. For another shell, it prints the line.
+8. It prints the version, and whether `jugi scheduler status` says that automatic runs are on. When they are off, it says how to turn them on. When they are not working, it prints what `jugi scheduler status` printed. It never turns them on.
+
+`scripts/bundle-app.sh` builds the release binaries and assembles `Jugi.app` in the package's `.build` folder, or in the folder given as its argument, and prints its path. During development, `swift build` followed by `swift run JugiMenu` starts the same app.
 
 The app reads the jugi home that `jugi` would read: `$JUGI_HOME`, or `~/.jugi` when the variable is unset or empty. It creates that folder with mode 0700 when it is missing, so that it has a folder to watch. It has no Dock icon. The only macOS permission it asks for is to post notifications, the first time it has something to tell.
 
