@@ -47,6 +47,19 @@ func render(to folder: URL, setup: AppSetup) throws -> [URL] {
     if let row = model.snapshot.rows.first(where: { $0.actions.contains(.openConversation) }) {
         try draw("menu-row.png", menuItems(RowMenu(row: row, model: model)))
     }
+    if let group = model.snapshot.groups.first {
+        try draw("menu-heading.png", menuItems(HeadingMenu(group: group, model: model)))
+        // While the person types the heading's name in place, after Rename Heading.
+        model.renaming = group.id
+        try draw("panel-renaming.png", PanelView(model: model).background(Color(nsColor: .windowBackgroundColor)))
+        model.renaming = nil
+        // While the person drags the last row above the headings to right under the first heading.
+        if let row = model.snapshot.loose.last {
+            let url = folder.appending(component: "panel-dragging.png")
+            try drawDrag(of: row, under: group, in: PanelView(model: model).background(Color(nsColor: .windowBackgroundColor)), to: url)
+            pictures.append(url)
+        }
+    }
     // While jugi scheduler runs: on from the notice when there is one, and off from the menu when there is none.
     model.schedulerChange = model.snapshot.notice == nil ? .off : .on
     try draw("panel-scheduler.png", PanelView(model: model).background(Color(nsColor: .windowBackgroundColor)))
@@ -134,23 +147,74 @@ private func formView(_ form: JobForm, advanced: Bool, error: FormError? = nil, 
 
 @MainActor
 private func picture(of view: some View, size: NSSize?, to url: URL) throws {
-    let hosting = NSHostingView(rootView: view.environment(\.colorScheme, .light).environment(\.controlActiveState, .key))
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
-    window.appearance = NSAppearance(named: .aqua)
-    window.contentView = hosting
-    if let size {
-        // Views that measure themselves change after the first layout, and a fixed size cannot show when they settle.
-        for _ in 0..<2 { layOut(hosting, size) }
-    } else {
-        var settled = false
-        for _ in 0..<10 where !settled {
-            let size = hosting.fittingSize
-            layOut(hosting, size)
-            settled = hosting.fittingSize == size
+    try Stage(view, size: size, for: url).draw(to: url)
+}
+
+/// A view laid out in a window that never shows.
+@MainActor
+private struct Stage {
+    let view: NSView
+    private let window: NSWindow
+
+    init(_ view: some View, size: NSSize?, for url: URL) throws {
+        let hosting = NSHostingView(rootView: view.environment(\.colorScheme, .light).environment(\.controlActiveState, .key))
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = hosting
+        self.view = hosting
+        if let size {
+            // Views that measure themselves change after the first layout, and a fixed size cannot show when they settle.
+            for _ in 0..<2 { layOut(hosting, size) }
+        } else {
+            var settled = false
+            for _ in 0..<10 where !settled {
+                let size = hosting.fittingSize
+                layOut(hosting, size)
+                settled = hosting.fittingSize == size
+            }
+            guard settled else { throw RenderError("\(url.lastPathComponent) did not settle at one size in 10 layouts") }
         }
-        guard settled else { throw RenderError("\(url.lastPathComponent) did not settle at one size in 10 layouts") }
     }
-    try writePNG(hosting.bounds.size, scale: 2, to: url) { hosting.cacheDisplay(in: hosting.bounds, to: $0) }
+
+    func draw(to url: URL) throws {
+        try writePNG(view.bounds.size, scale: 2, to: url) { view.cacheDisplay(in: view.bounds, to: $0) }
+    }
+}
+
+/// Draws `panel` while the person drags `row` to right under the heading of `group`. It presses and moves on the list
+/// as the mouse does, and lets go outside the list, which changes nothing.
+@MainActor
+private func drawDrag(of row: Row, under group: RowGroup, in panel: some View, to url: URL) throws {
+    let stage = try Stage(panel, size: nil, for: url)
+    guard let surface = stage.view.descendant(DragSurface.Surface.self) else {
+        throw RenderError("\(url.lastPathComponent): the panel has no list to drag in")
+    }
+    let heights = stride(from: 1, to: Double(surface.bounds.height), by: 2)
+    guard let from = heights.first(where: { surface.owner?.grab($0) == .job(row.id) }),
+          let to = heights.reversed().first(where: { surface.owner?.grab($0) == .heading(group.id) })
+    else { throw RenderError("\(url.lastPathComponent): a press on the list grabs neither \(row.id) nor the heading \(group.name)") }
+    func mouse(_ type: NSEvent.EventType, at height: Double) throws -> NSEvent {
+        let location = surface.convert(NSPoint(x: surface.bounds.midX, y: height), to: nil)
+        guard let event = NSEvent.mouseEvent(
+            with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: surface.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ) else { throw RenderError("\(url.lastPathComponent): could not make a mouse event") }
+        return event
+    }
+    surface.mouseDown(with: try mouse(.leftMouseDown, at: from))
+    surface.mouseDragged(with: try mouse(.leftMouseDragged, at: to))
+    layOut(stage.view, stage.view.frame.size)
+    try stage.draw(to: url)
+    surface.mouseUp(with: try mouse(.leftMouseUp, at: -100))
+}
+
+extension NSView {
+    fileprivate func descendant<View: NSView>(_ type: View.Type) -> View? {
+        for subview in subviews {
+            if let found = subview as? View ?? subview.descendant(type) { return found }
+        }
+        return nil
+    }
 }
 
 /// The three looks of the icon on a light and on a dark menu bar 24 points tall, each drawn as AppKit draws a template

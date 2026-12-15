@@ -1,20 +1,32 @@
 import Foundation
 import JugiCore
 
-/// `open` holds the jobs whose box of what went wrong the person opened.
-public func makeSnapshot(_ state: MenuState, now: Date, calendar: Calendar, open: Set<JobID> = []) -> Snapshot {
+/// `open` holds the jobs whose box of what went wrong the person opened, and `kept` what `arrangement.json` gave. The
+/// rows follow the person's arrangement, except that a job that needs attention shows at the top while it does.
+public func makeSnapshot(
+    _ state: MenuState, now: Date, calendar: Calendar, open: Set<JobID> = [], kept: Arrangement.Kept = Arrangement.Kept()
+) -> Snapshot {
     let words = TimeWords(now: now, calendar: calendar)
-    let rows = state.entries.sorted(by: order).map { row($0, now: now, words: words, open: open.contains($0.job.id)) }
+    let arrangement = kept.arrangement.holding(state.entries)
+    let rows = Dictionary(
+        state.entries.map { ($0.job.id, row($0, now: now, words: words, open: open.contains($0.job.id))) }, uniquingKeysWith: { first, _ in first }
+    )
+    func shown(_ jobs: [JobID], pinned: Bool) -> [Row] {
+        jobs.compactMap { rows[$0] }.filter { ($0.mark == .attention) == pinned }
+    }
     let schedulerNeedsPerson = state.scheduler.map { !$0.check.passed } == true && state.entries.contains { $0.job.enabled }
     let look: IconLook =
-        if rows.contains(where: { $0.mark == .attention }) || schedulerNeedsPerson || !state.problems.isEmpty { .attention }
-        else if rows.contains(where: { $0.mark == .running }) { .running }
+        if rows.values.contains(where: { $0.mark == .attention }) || schedulerNeedsPerson || !state.problems.isEmpty { .attention }
+        else if rows.values.contains(where: { $0.mark == .running }) { .running }
         else { .normal }
     return Snapshot(
         look: look,
         notice: state.scheduler.flatMap { notice($0, now: now, words: words) },
-        rows: rows,
-        problems: state.problems,
+        pinned: shown(arrangement.jobs, pinned: true),
+        loose: shown(arrangement.loose, pinned: false),
+        groups: arrangement.headings.map { RowGroup(id: $0.id, name: $0.name, rows: shown($0.jobs, pinned: false)) },
+        arrangement: arrangement,
+        problems: state.problems + [kept.problem].compactMap { $0 },
         emptyMessage: rows.isEmpty && state.problems.isEmpty ? "No jobs yet. Add a job to run an agent or a shell command on a schedule." : nil,
         terminals: state.terminals
     )
@@ -184,6 +196,17 @@ private func mark(_ status: JobStatus) -> Mark {
     }
 }
 
+extension Arrangement {
+    /// The arrangement with each job of `entries` that it does not hold yet added after the jobs above the first heading,
+    /// in the automatic order among such jobs. So with nothing arranged, every job is in the automatic order.
+    func holding(_ entries: [JobEntry]) -> Arrangement {
+        let held = Set(jobs)
+        let added = entries.filter { !held.contains($0.job.id) }.sorted(by: order).map(\.job.id)
+        return Arrangement(loose: loose + added, headings: headings)
+    }
+}
+
+/// The automatic order: jobs that need attention, running jobs, waiting jobs by their next run, then paused jobs.
 private func order(_ a: JobEntry, _ b: JobEntry) -> Bool {
     func rank(_ status: JobStatus) -> Int {
         switch mark(status) {

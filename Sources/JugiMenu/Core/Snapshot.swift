@@ -3,18 +3,47 @@ import JugiCore
 public struct Snapshot: Equatable, Sendable {
     public var look: IconLook
     public var notice: Notice?
-    public var rows: [Row]
+    /// The jobs that need attention, which show at the top while they do, whatever their place in the arrangement.
+    public var pinned: [Row]
+    /// The other jobs above the first heading.
+    public var loose: [Row]
+    public var groups: [RowGroup]
+    /// The person's arrangement with every job of the panel where the panel shows it. A change starts from it, so that
+    /// the change keeps the rest of what the person sees.
+    public var arrangement: Arrangement
     public var problems: [String]
     public var emptyMessage: String?
     public var terminals: Terminals
 
-    public init(look: IconLook, notice: Notice?, rows: [Row], problems: [String], emptyMessage: String?, terminals: Terminals) {
+    /// Every job's row in the panel's order.
+    public var rows: [Row] { pinned + loose + groups.flatMap(\.rows) }
+
+    public init(
+        look: IconLook, notice: Notice?, pinned: [Row], loose: [Row], groups: [RowGroup], arrangement: Arrangement,
+        problems: [String], emptyMessage: String?, terminals: Terminals
+    ) {
         self.look = look
         self.notice = notice
-        self.rows = rows
+        self.pinned = pinned
+        self.loose = loose
+        self.groups = groups
+        self.arrangement = arrangement
         self.problems = problems
         self.emptyMessage = emptyMessage
         self.terminals = terminals
+    }
+}
+
+/// A heading with the rows that show under it. The rows of its jobs that need attention show at the top instead.
+public struct RowGroup: Identifiable, Equatable, Sendable {
+    public var id: HeadingID
+    public var name: String
+    public var rows: [Row]
+
+    public init(id: HeadingID, name: String, rows: [Row]) {
+        self.id = id
+        self.name = name
+        self.rows = rows
     }
 }
 
@@ -159,9 +188,19 @@ extension Snapshot {
             ("look", .string(look.rawValue)),
             ("notice", notice.map(\.json) ?? .null),
             ("rows", .array(rows.map { $0.json(opener: terminals.opener.name) })),
+            ("pinned", .array(pinned.map { .string($0.id.rawValue) })),
+            ("headings", .array(groups.map(\.json))),
             ("problems", .array(problems.map(JSONValue.string))),
             ("emptyMessage", .optional(emptyMessage)),
             ("terminals", terminals.json),
+        ])
+    }
+}
+
+extension RowGroup {
+    var json: JSONValue {
+        .object([
+            ("id", .string(id.rawValue)), ("name", .string(name)), ("jobs", .array(rows.map { .string($0.id.rawValue) })),
         ])
     }
 }
