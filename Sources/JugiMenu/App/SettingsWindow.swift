@@ -87,7 +87,7 @@ struct SettingsView: View {
                 EmptyView()
             } label: {
                 Text("Notifications")
-                Text("When a job is blocked, or automatic runs stop working.")
+                Text("When a run is blocked, fails, or times out, or automatic runs stop working.")
                 Text("macOS does not allow jugi's notifications. Allow them in System Settings > Notifications > Jugi.")
                     .font(.body)
                     .foregroundStyle(.primary)
@@ -95,7 +95,7 @@ struct SettingsView: View {
         } else {
             Toggle(isOn: Binding { model.notificationsOn } set: { model.turnNotifications($0) }) {
                 Text("Notifications")
-                Text("When a job is blocked, or automatic runs stop working.")
+                Text("When a run is blocked, fails, or times out, or automatic runs stop working.")
             }
             .toggleStyle(.switch)
             .disabled(model.notificationPermission == nil)
