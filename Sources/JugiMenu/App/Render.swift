@@ -82,9 +82,10 @@ func render(to folder: URL, setup: AppSetup) throws -> [URL] {
             try draw(name, RowView(row: row, model: model, blockOpen: open).frame(width: PanelView.width).background(Color(nsColor: .windowBackgroundColor)))
         }
     }
-    // Each row whose last run went wrong, after Show what went wrong.
+    // Each row whose last run went wrong, with the box that a failure or a time-out opens by itself, and otherwise after
+    // Show what went wrong.
     for row in model.snapshot.rows where row.lastRun != nil {
-        model.perform(.showWhatWentWrong, on: row)
+        if row.lastRun?.isOpen == false { model.perform(.showWhatWentWrong, on: row) }
         guard let open = model.snapshot.rows.first(where: { $0.id == row.id }), open.lastRun?.isOpen == true else {
             throw RenderError("\(row.id): Show what went wrong did not open the box")
         }

@@ -1,22 +1,22 @@
 import Foundation
 import JugiCore
 
-/// `open` holds the jobs whose box of what went wrong the person opened, and `kept` what `arrangement.json` gave. The
+/// `boxes` holds what the person chose for the boxes of what went wrong, and `kept` what `arrangement.json` gave. The
 /// rows follow the person's arrangement, except that a job that needs attention shows at the top while it does.
 public func makeSnapshot(
-    _ state: MenuState, now: Date, calendar: Calendar, open: Set<JobID> = [], kept: Arrangement.Kept = Arrangement.Kept()
+    _ state: MenuState, now: Date, calendar: Calendar, boxes: [JobID: BoxChoice] = [:], kept: Arrangement.Kept = Arrangement.Kept()
 ) -> Snapshot {
     let words = TimeWords(now: now, calendar: calendar)
     let arrangement = kept.arrangement.holding(state.entries)
     let rows = Dictionary(
-        state.entries.map { ($0.job.id, row($0, now: now, words: words, open: open.contains($0.job.id))) }, uniquingKeysWith: { first, _ in first }
+        state.entries.map { ($0.job.id, row($0, now: now, words: words, box: boxes[$0.job.id])) }, uniquingKeysWith: { first, _ in first }
     )
     func shown(_ jobs: [JobID], pinned: Bool) -> [Row] {
         jobs.compactMap { rows[$0] }.filter { ($0.mark == .attention) == pinned }
     }
     let schedulerNeedsPerson = state.scheduler.map { !$0.check.passed } == true && state.entries.contains { $0.job.enabled }
     let look: IconLook =
-        if rows.values.contains(where: { $0.mark == .attention }) || schedulerNeedsPerson || !state.problems.isEmpty { .attention }
+        if rows.values.contains(where: { [.attention, .failed].contains($0.mark) }) || schedulerNeedsPerson || !state.problems.isEmpty { .attention }
         else if rows.values.contains(where: { $0.mark == .running }) { .running }
         else { .normal }
     return Snapshot(
@@ -90,8 +90,8 @@ extension LaunchdState {
     }
 }
 
-private func row(_ entry: JobEntry, now: Date, words: TimeWords, open: Bool) -> Row {
-    let mark = mark(entry.status)
+private func row(_ entry: JobEntry, now: Date, words: TimeWords, box: BoxChoice?) -> Row {
+    let mark = mark(entry)
     let line: String
     var block: BlockText?
     switch entry.status {
@@ -107,13 +107,13 @@ private func row(_ entry: JobEntry, now: Date, words: TimeWords, open: Bool) -> 
         line = next + " · " + (last.map { "Last run \(outcomeWords($0.outcome))" } ?? "Not run yet")
     }
     var actions: [RowAction] = switch mark {
-    case .attention, .idle: [.runNow, entry.job.enabled ? .pause : .resume, .edit]
+    case .attention, .idle, .failed: [.runNow, entry.job.enabled ? .pause : .resume, .edit]
     case .running: [entry.job.enabled ? .pause : .resume, .edit]
     case .paused: [.runNow, .resume, .edit]
     }
     if entry.newestRunWithSession != nil { actions += [.openConversation, .copyCommand] }
     if entry.newestRunNotSkipped != nil { actions.append(.showRunFolder) }
-    let lastRun = lastRunText(entry, words: words, isOpen: open)
+    let lastRun = lastRunText(entry, words: words, box: box, opensByItself: mark == .failed)
     if let lastRun { actions.append(lastRun.isOpen ? .hideWhatWentWrong : .showWhatWentWrong) }
     if mark != .running { actions.append(.delete) }
     return Row(
@@ -134,7 +134,7 @@ private func blockText(_ block: Block, run: RunID, _ entry: JobEntry) -> BlockTe
 }
 
 /// What went wrong in the last run that the line of an idle or paused job names. A running job's line names no last run.
-private func lastRunText(_ entry: JobEntry, words: TimeWords, isOpen: Bool) -> LastRunText? {
+private func lastRunText(_ entry: JobEntry, words: TimeWords, box: BoxChoice?, opensByItself: Bool) -> LastRunText? {
     let last: LastRun
     switch entry.status {
     case .idle(let run?, _), .paused(let run?): last = run
@@ -165,7 +165,7 @@ private func lastRunText(_ entry: JobEntry, words: TimeWords, isOpen: Bool) -> L
     let time = (last.outcome == Outcome.interrupted ? "Started " : "Ended ") + words.text(last.endedAt)
     return LastRunText(
         text: text, time: time, offersConversation: entry.newestRunWithSession == run, offersFolder: entry.newestRunNotSkipped == run,
-        isOpen: isOpen
+        isOpen: box == .shown || (opensByItself && box != .hidden(run))
     )
 }
 
@@ -180,19 +180,39 @@ private let noResult = """
     """
 
 extension Snapshot {
-    /// The jobs of `open` whose box stays open: those whose row has one, and those that are running, so that the box
-    /// describes the run when it ends. Any other box would open again by itself at the next run that goes wrong.
-    public func keepingOpen(_ open: Set<JobID>) -> Set<JobID> {
-        Set(rows.filter { open.contains($0.id) && ($0.lastRun != nil || $0.mark == .running) }.map(\.id))
+    /// The choices of `boxes` that still apply. A box that the person opened stays open while its row has one and while
+    /// the job runs, so that the box describes the run when it ends. Any other box would open again by itself at the
+    /// next run that goes wrong. A box that the person hid stays hidden while it describes the same run.
+    public func keeping(_ boxes: [JobID: BoxChoice]) -> [JobID: BoxChoice] {
+        let rows = rows
+        return boxes.filter { id, box in
+            guard let row = rows.first(where: { $0.id == id }) else { return false }
+            return switch box {
+            case .shown: row.lastRun != nil || row.mark == .running
+            case .hidden(let run): row.lastRun?.text.run == run
+            }
+        }
     }
 }
 
-private func mark(_ status: JobStatus) -> Mark {
-    switch status {
+private func mark(_ entry: JobEntry) -> Mark {
+    switch entry.status {
     case .needsAttention: .attention
     case .running: .running
+    case .idle(let last?, _) where last.outcome.isFailure && last.endedAt > entry.job.armedAt: .failed
     case .idle: .idle
     case .paused: .paused
+    }
+}
+
+extension Outcome {
+    /// Failed or timed out. Something outside the job ended a run that was stopped or that ended without a result.
+    fileprivate var isFailure: Bool {
+        switch self {
+        case Runner.interrupted, Outcome.interrupted: false
+        case .failed, .timedOut: true
+        case .succeeded, .blocked, .skipped: false
+        }
     }
 }
 
@@ -209,15 +229,15 @@ extension Arrangement {
 
 /// The automatic order: jobs that need attention, running jobs, waiting jobs by their next run, then paused jobs.
 private func order(_ a: JobEntry, _ b: JobEntry) -> Bool {
-    func rank(_ status: JobStatus) -> Int {
-        switch mark(status) {
+    func rank(_ entry: JobEntry) -> Int {
+        switch mark(entry) {
         case .attention: 0
         case .running: 1
-        case .idle: 2
+        case .idle, .failed: 2
         case .paused: 3
         }
     }
-    if rank(a.status) != rank(b.status) { return rank(a.status) < rank(b.status) }
+    if rank(a) != rank(b) { return rank(a) < rank(b) }
     if case .idle(_, let nextA) = a.status, case .idle(_, let nextB) = b.status, nextA != nextB {
         return (nextA ?? .distantFuture) < (nextB ?? .distantFuture)
     }

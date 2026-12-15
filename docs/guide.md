@@ -22,6 +22,8 @@ Both parts read the same files, so a job that you add in one part shows in the o
 
 A run can stop because it needs you, for example when a login expired. jugi calls such a run *blocked*. jugi then holds the job, marks it in the menu bar, and posts a notification. After you fix the cause and a new run succeeds, the job runs on its schedule again.
 
+A run can also fail or time out. jugi then marks the job too, with a red mark on its row in the panel, and posts a notification, but it does not hold the job, so the job runs again at its next scheduled time.
+
 jugi starts the agent or the command under your account while nobody watches, and it keeps what they printed. Before a job handles a key, a token, or another secret, read [What jugi runs and what it keeps](#what-jugi-runs-and-what-it-keeps).
 
 ## Before you install
@@ -316,7 +318,7 @@ The icon has three looks. The picture shows them on a light and on a dark menu b
 | --- | --- |
 | The letter ㅈ inside a ring with an arrow, on the left | No job is running, and nothing needs you. |
 | The letter under the upper half of the ring, in the middle | At least one job is running. |
-| A disc with an exclamation mark, on the right | Something needs you. A job needs attention, automatic runs are not on while a job is not paused, or jugi cannot read a job's file. |
+| A disc with an exclamation mark, on the right | Something needs you. A job needs attention, the last run of a job failed or timed out, automatic runs are not on while a job is not paused, or jugi cannot read a job's file. |
 
 The exclamation mark wins over the look for a running job.
 
@@ -331,11 +333,14 @@ A row shows a mark, the name of the job, and one line:
 | Mark | Example of the line | Meaning |
 | --- | --- | --- |
 | Orange triangle | `Blocked today 09:00 · Runs are on hold` | The job needs attention. Its last run was blocked, and jugi starts no automatic run of it. |
+| Red octagon with a cross | `Next run tomorrow 09:00 · Last run failed (exit code 1)` | The last run failed or timed out. The row shows what went wrong, and jugi still starts the job at its scheduled times. |
 | Clock with an arrow | `Running for 12 min` | A run is going. |
 | Clock | `Next run tomorrow 09:00 · Last run succeeded` | The job waits for its next run. The line also says how the last run ended. |
 | Pause sign | `Paused · Last run succeeded` | The job is paused. |
 
 The line names one of these outcomes for the last run: succeeded, failed, timed out, was blocked, was stopped, or ended without a result. Until you arrange the panel, jobs that need attention come first, then running jobs, then waiting jobs by their next run, then paused jobs.
+
+The red mark goes away when a later run succeeds, and when you pause the job, resume it, or change its schedule. A run that was stopped or ended without a result, such as after Control-C or when the Mac shut down, gets no red mark.
 
 Above the rows, the panel can show a notice about automatic runs. It shows a red banner when something that you asked for failed. Below the rows, under "jugi could not read some files", it lists each file of a job that it cannot read.
 
@@ -350,7 +355,7 @@ You can put the jobs in your own order and group them under headings. A *heading
 - To move a heading, press its name and drag. Its jobs move with it.
 - To rename or delete a heading, click the round button with three dots at the end of the heading, and choose **Rename Heading** or **Delete Heading**. After **Rename Heading**, type the new name and press Return, or press Escape to keep the old name. Deleting a heading keeps its jobs. They stay where they are in the list. When jobs are under the heading, the item reads **Delete Heading…**, and the panel asks first, under the heading, such as "Delete the heading SRE? Its 4 jobs stay and move under Reports." Click **Delete** to delete the heading, or **Cancel** to keep it.
 
-Once you arrange the panel, the rows stay in your order. A job that needs attention is the exception. Its row shows at the top of the panel, where you cannot drag it, and goes back to its place when the job no longer needs attention. A job that you add later shows after the jobs that have no heading, right above the first heading.
+Once you arrange the panel, the rows stay in your order, also the row of a job whose last run failed. A job that needs attention is the exception. Its row shows at the top of the panel, where you cannot drag it, and goes back to its place when the job no longer needs attention. A job that you add later shows after the jobs that have no heading, right above the first heading.
 
 A job that you add under a heading, with the plus button of the heading or with `jugi add --heading`, shows after the jobs under that heading instead.
 
@@ -441,7 +446,7 @@ Succeeded in 1m 48s: Wrote summary.md with the 3 open pull requests. See what it
 
 The line of a row says how the last run ended. The menu of the row shows more:
 
-- **Show what went wrong** opens a box in the row when the last run failed, timed out, was stopped, was blocked, or ended without a result. The box has a headline, such as "Timed out", an explanation, a fix when jugi knows one, and the time when the run ended. **Hide what went wrong** closes the box. A job that needs attention does not offer the item, because its row shows the block already.
+- **Show what went wrong** opens a box in the row when the last run failed, timed out, was stopped, was blocked, or ended without a result. The box has a headline, such as "Timed out", an explanation, a fix when jugi knows one, and the time when the run ended. **Hide what went wrong** closes the box. When the row has the red mark, the box is open already. After you close it, it opens by itself again for the next run that fails or times out. A job that needs attention does not offer the item, because its row shows the block already.
 - **Open last conversation in Terminal** shows each step of the agent in a terminal window.
 - **Show last run in Finder** shows the files of the run.
 
@@ -549,11 +554,11 @@ jugi does not delete a job while it runs.
 
 | Setting | What it does |
 | --- | --- |
-| **Notifications** | Lets `Jugi.app` post a notification when a run blocked a job, and when automatic runs stopped working and stayed that way for 2 minutes. It is on until you turn it off. |
+| **Notifications** | Lets `Jugi.app` post a notification when a run blocked a job, when a run failed or timed out, and when automatic runs stopped working and stayed that way for 2 minutes. It is on until you turn it off. |
 | **Start at login** | Has macOS open `Jugi.app` each time you log in. It is off until you turn it on. Automatic runs do not depend on it. |
 | **Open conversations in** | Chooses the terminal app in which jugi opens a conversation. It lists the terminal apps on your Mac that can open one. The first entry starts with **Same as macOS** and names the app that macOS itself uses, which is Terminal unless you changed it. |
 
-A notification about a blocked run shows the name of the job and what blocked the run, such as "GitHub CLI: login needed". Click a notification to open the panel. A run that failed or timed out posts no notification.
+A notification about a blocked run shows the name of the job and what blocked the run, such as "GitHub CLI: login needed". A notification about a run that failed or timed out shows the name of the job and the headline of the box that says what went wrong, such as "Failed with exit code 1" or "Timed out". jugi posts once for each such run. A run that was stopped or ended without a result posts no notification. Click a notification to open the panel.
 
 macOS has a say in the first two settings. It asks whether jugi may show notifications the first time that jugi has one to post. If macOS does not allow them, the window has no switch for **Notifications**. In its place, it says "macOS does not allow jugi's notifications. Allow them in System Settings > Notifications > Jugi." While macOS waits for you to allow **Start at login**, the switch is on, and the window says "Allow Jugi under Login Items in System Settings > General." The button **Open Login Items** next to that line opens that page of System Settings.
 

@@ -112,6 +112,7 @@ public struct LastRunText: Equatable, Sendable {
     /// Whether the row's Open last conversation and Show last run in Finder act on this run.
     public var offersConversation: Bool
     public var offersFolder: Bool
+    /// After Show what went wrong, and by itself for a run that failed or timed out until Hide what went wrong.
     public var isOpen: Bool
 
     public init(text: BlockText, time: String, offersConversation: Bool = false, offersFolder: Bool = false, isOpen: Bool = false) {
@@ -123,10 +124,20 @@ public struct LastRunText: Equatable, Sendable {
     }
 }
 
+/// What the person chose for a row's box of what went wrong.
+public enum BoxChoice: Equatable, Sendable {
+    /// Show what went wrong.
+    case shown
+    /// Hide what went wrong on the box of this run.
+    case hidden(RunID)
+}
+
 public enum Mark: String, CaseIterable, Sendable {
     case attention
     case running
     case idle
+    /// The last run of an idle job failed or timed out, and it counts. Its runs are not on hold.
+    case failed
     case paused
 }
 

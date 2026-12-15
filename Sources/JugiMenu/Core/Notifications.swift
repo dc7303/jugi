@@ -1,11 +1,11 @@
 import Foundation
 import JugiCore
 
-/// A notification that the app posts: a job's name with the headline of the block that holds its runs, or the panel's
-/// notice that automatic runs are not working.
+/// A notification that the app posts: a job's name with the headline of the block that holds its runs or of the box
+/// that says how its last run failed, or the panel's notice that automatic runs are not working.
 public struct Alert: Equatable, Sendable {
-    /// One for each blocked run, and always the same one for automatic runs, so that macOS replaces an older
-    /// notification about automatic runs instead of adding one.
+    /// One for each blocked, failed, or timed-out run, and always the same one for automatic runs, so that macOS
+    /// replaces an older notification about automatic runs instead of adding one.
     public let id: String
     public let title: String
     public let body: String
@@ -28,9 +28,9 @@ public struct News: Equatable, Sendable {
     }
 }
 
-/// Decides at each reload what the app tells the person, once each: a run that blocked a job, and automatic runs that
-/// stopped working. It keeps what it told about one jugi home in `told.json`, so that it tells nothing twice, also
-/// after the app starts again.
+/// Decides at each reload what the app tells the person, once each: a run that blocked a job, a run that failed or
+/// timed out, and automatic runs that stopped working. It keeps what it told about one jugi home in `told.json`, so that
+/// it tells nothing twice, also after the app starts again.
 public struct Teller: Sendable {
     /// How long automatic runs must not work while the Mac is awake before the app tells. Right after the Mac wakes or
     /// starts, the notice says that they are not working until the first check runs, a few seconds later.
@@ -54,17 +54,21 @@ public struct Teller: Sendable {
         kept = told
     }
 
-    /// What to post for `snapshot`: each blocked run that the app has not told about, and once that automatic runs are
-    /// not working, after the notice has said so for `grace`, until a snapshot shows them working. `schedulerKnown` is
-    /// false until launchd has answered, while the snapshot shows no notice whatever the scheduler does. The app notes
-    /// what it would tell also while `switchOn` is false, so that turning the switch on tells nothing that happened
-    /// while it was off.
+    /// What to post for `snapshot`: each blocked run and each failed or timed-out run that the app has not told about,
+    /// and once that automatic runs are not working, after the notice has said so for `grace`, until a snapshot shows
+    /// them working. `schedulerKnown` is false until launchd has answered, while the snapshot shows no notice whatever
+    /// the scheduler does. The app notes what it would tell also while `switchOn` is false, so that turning the switch
+    /// on tells nothing that happened while it was off.
     public mutating func news(in snapshot: Snapshot, schedulerKnown: Bool, awake: SuspendingClock.Instant, switchOn: Bool) -> News {
         var alerts: [Alert] = []
+        func tell(_ row: Row, _ text: BlockText, noted: inout [JobID: RunID]) {
+            guard noted[row.id] != text.run else { return }
+            noted[row.id] = text.run
+            alerts.append(Alert(id: "\(row.id.rawValue)/\(text.run.rawValue)", title: row.name, body: text.headline))
+        }
         for row in snapshot.rows {
-            guard let block = row.block, told.blocked[row.id] != block.run else { continue }
-            told.blocked[row.id] = block.run
-            alerts.append(Alert(id: "\(row.id.rawValue)/\(block.run.rawValue)", title: row.name, body: block.headline))
+            if let block = row.block { tell(row, block, noted: &told.blocked) }
+            if row.mark == .failed, let box = row.lastRun { tell(row, box.text, noted: &told.failed) }
         }
         if schedulerKnown {
             if let notice = snapshot.notice, notice.kind == .broken {
@@ -101,32 +105,45 @@ public struct Teller: Sendable {
 private struct Told: Equatable {
     /// For each job, the blocked run that the app told about last.
     var blocked: [JobID: RunID] = [:]
+    /// For each job, the failed or timed-out run that the app told about last.
+    var failed: [JobID: RunID] = [:]
     /// The app told that automatic runs are not working, and they have not worked since.
     var stopped = false
 
-    /// What `file` holds when it is about `home`, and otherwise nothing.
+    /// What `file` holds when it is about `home`, and otherwise nothing. A file written before the app told about
+    /// failed runs has no `failed`.
     init(_ file: URL, home: String) {
         guard let data = try? Data(contentsOf: file), let record = try? JSONDecoder().decode(Record.self, from: data), record.home == home
         else { return }
         stopped = record.stopped
-        for (job, run) in record.blocked {
-            if let job = try? JobID(job), let run = RunID(run) { blocked[job] = run }
-        }
+        blocked = Self.runs(record.blocked)
+        failed = Self.runs(record.failed ?? [:])
     }
 
     func write(to file: URL, home: String) throws {
         let json = JSONValue.object([
-            ("home", .string(home)),
-            ("blocked", .object(blocked.sorted { $0.key < $1.key }.map { ($0.key.rawValue, .string($0.value.rawValue)) })),
-            ("stopped", .bool(stopped)),
+            ("home", .string(home)), ("blocked", Self.json(blocked)), ("failed", Self.json(failed)), ("stopped", .bool(stopped)),
         ])
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data((json.serialized(expandedLevels: 1) + "\n").utf8).write(to: file, options: .atomic)
     }
 
+    private static func runs(_ record: [String: String]) -> [JobID: RunID] {
+        var runs: [JobID: RunID] = [:]
+        for (job, run) in record {
+            if let job = try? JobID(job), let run = RunID(run) { runs[job] = run }
+        }
+        return runs
+    }
+
+    private static func json(_ runs: [JobID: RunID]) -> JSONValue {
+        .object(runs.sorted { $0.key < $1.key }.map { ($0.key.rawValue, .string($0.value.rawValue)) })
+    }
+
     private struct Record: Decodable {
         let home: String
         let blocked: [String: String]
+        let failed: [String: String]?
         let stopped: Bool
     }
 }

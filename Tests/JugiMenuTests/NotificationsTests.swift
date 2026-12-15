@@ -110,12 +110,89 @@ private struct Reloads {
     }
 }
 
-@Test(arguments: [Outcome.failed(exitCode: 1, message: "exit code 1"), .failed(exitCode: nil, message: "killed"), .timedOut, .interrupted])
-func aRunThatFailedTellsNothing(_ outcome: Outcome) throws {
+private let exitCode1 = Outcome.failed(exitCode: 1, message: "exit code 1")
+
+/// What the teller posts for a run of `idle` that failed or timed out: the job's name and the headline of the row's box.
+private func failureAlert(_ run: RunID, _ headline: String) -> Alert {
+    Alert(id: "release-notes/\(run.rawValue)", title: "Release notes", body: headline)
+}
+
+@Test(arguments: zip([exitCode1, .failed(exitCode: nil, message: "killed"), .timedOut], ["Failed with exit code 1", "Failed", "Timed out"]))
+func aRunThatFailedOrTimedOutTellsTheJobsNameAndTheHeadlineOfItsBoxOnce(_ outcome: Outcome, _ headline: String) throws {
     try withTemporaryFolder { folder in
         var reloads = Reloads(folder)
         #expect(reloads.alerts(snapshot([idle(last: .succeeded(summary: "Wrote the digest."))])) == [])
-        #expect(reloads.alerts(snapshot([idle(last: outcome, run: secondRun)])) == [])
+        #expect(reloads.alerts(snapshot([idle(last: outcome, run: secondRun)])) == [failureAlert(secondRun, headline)])
+        #expect(reloads.alerts(snapshot([idle(last: outcome, run: secondRun)]), at: 30) == [])
+        var after = Reloads(folder)
+        #expect(after.alerts(snapshot([idle(last: outcome, run: secondRun)])) == [])
+    }
+}
+
+@Test func eachRunThatFailsTellsAgainAndABlockedRunStillTellsOnce() throws {
+    try withTemporaryFolder { folder in
+        var reloads = Reloads(folder)
+        #expect(reloads.alerts(snapshot([idle(last: exitCode1)])) == [failureAlert(firstRun, "Failed with exit code 1")])
+        #expect(reloads.alerts(snapshot([idle(last: .timedOut, run: secondRun)])) == [failureAlert(secondRun, "Timed out")])
+        #expect(reloads.alerts(snapshot([blocked(by: firstRun)])) == [firstAlert])
+        #expect(reloads.alerts(snapshot([blocked(by: firstRun)])) == [])
+    }
+}
+
+/// Something outside the job ended a run that was stopped or that ended without a result, and the person acted on a job
+/// that they paused, or paused and resumed, after its run failed.
+@Test(arguments: [idle(last: Runner.interrupted), idle(last: .interrupted), paused(idle(last: exitCode1)), resumed(idle(last: .timedOut))])
+func aRunWithoutARedMarkTellsNothing(_ entry: JobEntry) throws {
+    try withTemporaryFolder { folder in
+        var reloads = Reloads(folder)
+        #expect(reloads.alerts(snapshot([entry])) == [])
+    }
+}
+
+/// The job of `entry`, paused since its last run ended.
+private func paused(_ entry: JobEntry) -> JobEntry {
+    guard case .idle(let last, _) = entry.status else { return entry }
+    var entry = entry
+    entry.job.enabled = false
+    entry.status = .paused(last: last)
+    return entry
+}
+
+/// The job of `entry` after a pause and a resume at 14:30, which move `armedAt` past its last run.
+private func resumed(_ entry: JobEntry) -> JobEntry {
+    var entry = entry
+    entry.job.armedAt = utc("2026-12-11T14:30:00Z")
+    return entry
+}
+
+@Test func withTheSwitchOffAFailedRunIsNotedAndNeverToldLater() throws {
+    try withTemporaryFolder { folder in
+        var reloads = Reloads(folder)
+        #expect(reloads.alerts(snapshot([idle(last: exitCode1)]), switchOn: false) == [])
+        #expect(reloads.alerts(snapshot([idle(last: exitCode1)])) == [])
+        var after = Reloads(folder)
+        #expect(after.alerts(snapshot([idle(last: exitCode1)])) == [])
+        #expect(after.alerts(snapshot([idle(last: .timedOut, run: secondRun)])) == [failureAlert(secondRun, "Timed out")])
+    }
+}
+
+/// A file from before the app told about failed runs has no `failed`. The next write adds it.
+@Test func aToldFileWrittenBeforeFailedRunsWereToldIsRead() throws {
+    try withTemporaryFolder { folder in
+        try write("""
+            {
+              "home": "/Users/someone/.jugi",
+              "blocked": {"release-notes": "20261211T140000Z-s"},
+              "stopped": false
+            }
+
+            """, to: folder.appending(path: "Library/Application Support/io.github.dc7303.jugi.menu/told.json"))
+        var reloads = Reloads(folder)
+        #expect(reloads.alerts(snapshot([blocked(by: firstRun)])) == [])
+        #expect(reloads.alerts(snapshot([idle(last: .timedOut, run: secondRun)])) == [failureAlert(secondRun, "Timed out")])
+        var after = Reloads(folder)
+        #expect(after.alerts(snapshot([idle(last: .timedOut, run: secondRun)])) == [])
+        #expect(after.alerts(snapshot([blocked(by: firstRun)])) == [])
     }
 }
 

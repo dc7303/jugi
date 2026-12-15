@@ -81,6 +81,17 @@ extension Snapshot {
     #expect(cleared.shownGroups == ["SRE: b c d"])
 }
 
+/// Its runs are not on hold, so it shows where the person put it.
+@Test func aJobWhoseLastRunFailedStaysInItsPlace() {
+    let failed = JobStatus.idle(last: LastRun(runID: runID, outcome: .timedOut, endedAt: now), nextFire: utc("2026-12-09T16:00:00Z"))
+    let arranged = arrangement("a", headings: [heading("sre", "b", "c")])
+    let shown = snapshot([entry("a"), entry("b", failed), entry("c", attention)], arranged)
+    #expect(shown.pinned.map(\.id.rawValue) == ["c"])
+    #expect(shown.loose.map(\.id.rawValue) == ["a"])
+    #expect(shown.shownGroups == ["SRE: b"])
+    #expect(shown.rows.map(\.mark) == [.attention, .idle, .failed])
+}
+
 @Test func jobsThatNeedAttentionShowAtTheTopInTheOrderOfTheArrangement() {
     let arranged = arrangement("a", "b", headings: [heading("sre", "c")])
     #expect(snapshot([entry("a"), entry("b", attention), entry("c", attention)], arranged).ids == ["b", "c", "a"])
