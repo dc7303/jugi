@@ -16,6 +16,8 @@ public struct Banner: Equatable, Sendable {
         case delete(JobID)
         case openConversation(JobID)
         case chooseTerminal
+        /// Changing how the panel is arranged.
+        case arrange
     }
 
     public let text: String

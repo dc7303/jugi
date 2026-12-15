@@ -9,7 +9,7 @@ import Testing
     let snapshot = Snapshot(
         look: .attention,
         notice: Notice(kind: .off, title: "Automatic runs are off", lines: ["Jobs run only when you start them."], actionTitle: "Turn on"),
-        rows: [
+        pinned: [
             Row(
                 id: blocked, name: "Daily report", mark: .attention, line: "Blocked today 09:00 · Runs are on hold",
                 block: BlockText(
@@ -18,6 +18,9 @@ import Testing
                 newestRunNotSkipped: run, newestRunWithSession: run, actions: [.runNow, .openConversation, .copyCommand, .delete]
             ),
         ],
+        loose: [],
+        groups: [RowGroup(id: HeadingID("9f1c")!, name: "Reports", rows: [])],
+        arrangement: Arrangement(loose: [blocked], headings: [Heading(id: HeadingID("9f1c")!, name: "Reports")]),
         problems: ["jobs/broken/job.json: It is not valid JSON."],
         emptyMessage: nil,
         terminals: Terminals(
@@ -36,6 +39,7 @@ import Testing
         "commandIsCurrent": false, "run": "20261208T090000Z-s"}, \
         "newestRunNotSkipped": "20261208T090000Z-s", "newestRunWithSession": "20261208T090000Z-s", \
         "actions": ["Run now", "Open last conversation in iTerm2", "Copy command to open last conversation", "Delete…"]}], \
+        "pinned": ["daily-report"], "headings": [{"id": "9f1c", "name": "Reports", "jobs": []}], \
         "problems": ["jobs/broken/job.json: It is not valid JSON."], \
         "emptyMessage": null, \
         "terminals": {"offered": [{"name": "Terminal", "id": "com.apple.Terminal"}, {"name": "iTerm2", "id": "com.googlecode.iterm2"}], \
@@ -45,9 +49,12 @@ import Testing
 
 @Test func anEmptySnapshotKeepsEveryKey() {
     let gone = Terminals(scriptRunners: [], chosen: TerminalChoice.Kept(id: iTermID, name: "iTerm2"), handler: nil)
-    let snapshot = Snapshot(look: .normal, notice: nil, rows: [], problems: [], emptyMessage: "No jobs yet.", terminals: gone)
+    let snapshot = Snapshot(
+        look: .normal, notice: nil, pinned: [], loose: [], groups: [], arrangement: Arrangement(), problems: [], emptyMessage: "No jobs yet.",
+        terminals: gone
+    )
     #expect(snapshot.json.serialized(expandedLevels: 0) == """
-        {"look": "normal", "notice": null, "rows": [], "problems": [], "emptyMessage": "No jobs yet.", \
+        {"look": "normal", "notice": null, "rows": [], "pinned": [], "headings": [], "problems": [], "emptyMessage": "No jobs yet.", \
         "terminals": {"offered": [{"name": "Terminal", "id": "com.apple.Terminal"}], "checked": "Same as macOS (Terminal)", \
         "opener": "Terminal", "notice": "iTerm2 is not on this Mac or does not say that it runs scripts, so conversations open in Terminal."}}
         """)
