@@ -166,6 +166,7 @@ public struct BlockText: Equatable, Sendable {
 
 public enum RowAction: String, CaseIterable, Sendable {
     case runNow
+    case stopRun
     case pause
     case resume
     case edit
@@ -180,6 +181,7 @@ public enum RowAction: String, CaseIterable, Sendable {
     public func title(opener: String) -> String {
         switch self {
         case .runNow: "Run now"
+        case .stopRun: "Stop run"
         case .pause: "Pause"
         case .resume: "Resume"
         case .edit: "Edit…"

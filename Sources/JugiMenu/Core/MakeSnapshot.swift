@@ -1,15 +1,20 @@
 import Foundation
 import JugiCore
 
-/// `boxes` holds what the person chose for the boxes of what went wrong, and `kept` what `arrangement.json` gave. The
-/// rows follow the person's arrangement, except that a job that needs attention shows at the top while it does.
+/// `boxes` holds what the person chose for the boxes of what went wrong, `stopping` the jobs whose run the person asked
+/// to stop, and `kept` what `arrangement.json` gave. The rows follow the person's arrangement, except that a job that
+/// needs attention shows at the top while it does.
 public func makeSnapshot(
-    _ state: MenuState, now: Date, calendar: Calendar, boxes: [JobID: BoxChoice] = [:], kept: Arrangement.Kept = Arrangement.Kept()
+    _ state: MenuState, now: Date, calendar: Calendar, boxes: [JobID: BoxChoice] = [:], stopping: Set<JobID> = [],
+    kept: Arrangement.Kept = Arrangement.Kept()
 ) -> Snapshot {
     let words = TimeWords(now: now, calendar: calendar)
     let arrangement = kept.arrangement.holding(state.entries)
     let rows = Dictionary(
-        state.entries.map { ($0.job.id, row($0, now: now, words: words, box: boxes[$0.job.id])) }, uniquingKeysWith: { first, _ in first }
+        state.entries.map { entry in
+            (entry.job.id, row(entry, now: now, words: words, box: boxes[entry.job.id], stopping: stopping.contains(entry.job.id)))
+        },
+        uniquingKeysWith: { first, _ in first }
     )
     func shown(_ jobs: [JobID], pinned: Bool) -> [Row] {
         jobs.compactMap { rows[$0] }.filter { ($0.mark == .attention) == pinned }
@@ -90,13 +95,14 @@ extension LaunchdState {
     }
 }
 
-private func row(_ entry: JobEntry, now: Date, words: TimeWords, box: BoxChoice?) -> Row {
+/// A running row whose job is `stopping` reads Stopping… and offers no Stop run until the run has ended.
+private func row(_ entry: JobEntry, now: Date, words: TimeWords, box: BoxChoice?, stopping: Bool) -> Row {
     let mark = mark(entry)
     let line: String
     var block: BlockText?
     switch entry.status {
     case .running(let run):
-        line = runningFor(now.timeIntervalSince(run.startedAt))
+        line = stopping ? "Stopping…" : runningFor(now.timeIntervalSince(run.startedAt))
     case .paused(let last):
         line = last.map { "Paused · Last run \(outcomeWords($0.outcome))" } ?? "Paused"
     case .needsAttention(let runID, let reason, let endedAt):
@@ -108,7 +114,7 @@ private func row(_ entry: JobEntry, now: Date, words: TimeWords, box: BoxChoice?
     }
     var actions: [RowAction] = switch mark {
     case .attention, .idle, .failed: [.runNow, entry.job.enabled ? .pause : .resume, .edit]
-    case .running: [entry.job.enabled ? .pause : .resume, .edit]
+    case .running: (stopping ? [] : [.stopRun]) + [entry.job.enabled ? .pause : .resume, .edit]
     case .paused: [.runNow, .resume, .edit]
     }
     if entry.newestRunWithSession != nil { actions += [.openConversation, .copyCommand] }

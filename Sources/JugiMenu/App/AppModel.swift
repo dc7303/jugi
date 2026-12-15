@@ -80,6 +80,8 @@ final class AppModel {
     private(set) var snapshot: Snapshot
     var banner: Banner?
     private(set) var starting: Set<JobID> = []
+    /// The jobs whose run the person asked to stop, while the run goes.
+    var stopping: Set<JobID> = []
     /// The job or the heading whose delete the panel asks about.
     var confirmingDelete: Deletion?
     /// The heading whose name the person types in place.
@@ -212,9 +214,10 @@ final class AppModel {
             RunLoop.main.add(timer, forMode: .common)
             return timer
         }
-        let next = makeSnapshot(state, now: now, calendar: setup.calendar, boxes: boxes, kept: kept)
+        let next = makeSnapshot(state, now: now, calendar: setup.calendar, boxes: boxes, stopping: stopping, kept: kept)
         boxes = next.keeping(boxes)
         starting = starting.filter { id in next.rows.contains { $0.id == id && $0.mark != .running } }
+        stopping = stopping.filter { id in next.rows.contains { $0.id == id && $0.mark == .running } }
         if let deletion = confirmingDelete, !deletion.asks(in: next) { confirmingDelete = nil }
         if let id = renaming, !next.groups.contains(where: { $0.id == id }) { renaming = nil }
         tell(next, schedulerKnown: state.scheduler != nil)
@@ -226,6 +229,8 @@ final class AppModel {
         switch action {
         case .runNow:
             runNow(row.id)
+        case .stopRun:
+            stopRun(row.id)
         case .pause:
             change(.pause(row.id)) { _ = try setup.store.pauseJob(row.id, now: Date()) }
         case .resume:
@@ -274,9 +279,42 @@ final class AppModel {
         reload()
     }
 
+    /// Stops the job's run off the main thread, because the stop waits until the run has ended.
+    func stopRun(_ id: JobID) {
+        guard !stopping.contains(id) else { return }
+        let name = snapshot.rows.first { $0.id == id }?.name ?? id.rawValue
+        stopping.insert(id)
+        reload()
+        let store = setup.store
+        Task.detached {
+            var failure: Banner?
+            do {
+                _ = try store.stopRun(of: id)
+            } catch {
+                failure = .stopFailed(error, name: name, id: id)
+            }
+            await MainActor.run { [failure] in
+                self.stopping.remove(id)
+                if let failure {
+                    self.banner = failure
+                } else {
+                    self.succeeded(.stop(id))
+                }
+                self.reload()
+            }
+        }
+    }
+
     func delete(_ id: JobID) {
         confirmingDelete = nil
-        change(.delete(id)) { try setup.store.removeJob(id) }
+        let name = snapshot.rows.first { $0.id == id }?.name ?? id.rawValue
+        do {
+            try setup.store.removeJob(id)
+            succeeded(.delete(id))
+        } catch {
+            banner = .deleteFailed(error, name: name, id: id)
+        }
+        reload()
     }
 
     func turnScheduler(_ change: RunStarter.SchedulerChange) {

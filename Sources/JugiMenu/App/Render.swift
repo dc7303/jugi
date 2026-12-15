@@ -47,6 +47,17 @@ func render(to folder: URL, setup: AppSetup) throws -> [URL] {
     if let row = model.snapshot.rows.first(where: { $0.actions.contains(.openConversation) }) {
         try draw("menu-row.png", menuItems(RowMenu(row: row, model: model)))
     }
+    // The menu of the first running row, and the row while Stop run waits for the run to end. Render stops nothing.
+    if let row = model.snapshot.rows.first(where: { $0.actions.contains(.stopRun) }) {
+        try draw("menu-row-running.png", menuItems(RowMenu(row: row, model: model)))
+        model.stopping = [row.id]
+        model.reload()
+        if let stopping = model.snapshot.rows.first(where: { $0.id == row.id && $0.line == "Stopping…" }) {
+            try draw("row-stopping.png", RowView(row: stopping, model: model).frame(width: PanelView.width).background(Color(nsColor: .windowBackgroundColor)))
+        }
+        model.stopping = []
+        model.reload()
+    }
     // The items of Move to in the menu of the first row under a heading.
     if let row = model.snapshot.groups.flatMap(\.rows).first {
         try draw("menu-move-to.png", menuItems(MoveToItems(targets: model.snapshot.moveTargets(of: row.id), model: model)))
