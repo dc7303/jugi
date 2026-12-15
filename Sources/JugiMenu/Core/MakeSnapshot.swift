@@ -26,7 +26,7 @@ public func makeSnapshot(
         loose: shown(arrangement.loose, pinned: false),
         groups: arrangement.headings.map { RowGroup(id: $0.id, name: $0.name, rows: shown($0.jobs, pinned: false)) },
         arrangement: arrangement,
-        problems: state.problems + [kept.problem].compactMap { $0 },
+        problems: state.problems + [kept.problem.map { "\($0) The panel shows the automatic order until you arrange it again." }].compactMap { $0 },
         emptyMessage: rows.isEmpty && state.problems.isEmpty ? "No jobs yet. Add a job to run an agent or a shell command on a schedule." : nil,
         terminals: state.terminals
     )

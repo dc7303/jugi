@@ -1,8 +1,7 @@
 import Foundation
-import JugiCore
 
-/// How the person arranged the panel: the jobs above every heading, then each heading with the jobs under it. A job
-/// appears at most once, and so does a heading. It keeps the jobs that the panel cannot show now, such as a job that
+/// How the person arranged the menu bar panel: the jobs above every heading, then each heading with the jobs under it. A
+/// job appears at most once, and so does a heading. It keeps the jobs that the panel cannot show now, such as a job that
 /// was deleted, in their places.
 public struct Arrangement: Equatable, Sendable {
     public private(set) var loose: [JobID]
@@ -28,7 +27,7 @@ public struct Arrangement: Equatable, Sendable {
     public var jobs: [JobID] { loose + headings.flatMap(\.jobs) }
 }
 
-/// A short name that the person gave to the jobs that follow it in the panel. It exists only in the panel.
+/// A short name that the person gave to the jobs that follow it in the panel.
 public struct Heading: Identifiable, Equatable, Sendable {
     public let id: HeadingID
     public var name: String
@@ -159,12 +158,11 @@ extension Arrangement {
 }
 
 extension Arrangement {
-    /// What `arrangement.json` gives for a jugi home.
+    /// What `arrangement.json` gives.
     public struct Kept: Equatable, Sendable {
-        /// Empty when there is no file, or the file is about another jugi home or cannot be read. The panel then shows
-        /// the automatic order.
+        /// Empty when there is no file or the file cannot be read. The panel then shows the automatic order.
         public var arrangement: Arrangement
-        /// Why the file cannot be read, as a line for the panel's list of problems.
+        /// The file's path and why it cannot be read, in one line.
         public var problem: String?
 
         public init(_ arrangement: Arrangement = Arrangement(), problem: String? = nil) {
@@ -174,25 +172,24 @@ extension Arrangement {
     }
 }
 
-extension MenuFiles {
-    /// How the person arranged the panel for the jugi home that the app reads.
-    var arrangement: URL { folder.appending(component: "arrangement.json") }
+extension Store {
+    /// How the person arranged the menu bar panel. The menu bar app writes it, and `jugi add --heading` reads it.
+    public var arrangementFile: URL { home.appending(component: "arrangement.json") }
 
-    /// What the file holds when it is about `home`, and otherwise nothing. It drops the ids that are not ids of jobs or
-    /// headings, and keeps the first of those that appear twice.
-    public func readArrangement(about home: URL) -> Arrangement.Kept {
+    /// What the file holds. It drops the ids that are not ids of jobs or headings, and keeps the first of those that
+    /// appear twice. It ignores the `home` that a file from the app's own folder names.
+    public func readArrangement() -> Arrangement.Kept {
         let data: Data
         do {
-            data = try Data(contentsOf: arrangement)
+            data = try Data(contentsOf: arrangementFile)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return Arrangement.Kept()
         } catch {
-            return Arrangement.Kept(problem: unreadable(sentence(error.localizedDescription)))
+            return Arrangement.Kept(problem: "\(arrangementFile.path): \(sentence(error.localizedDescription))")
         }
         guard let record = try? JSONDecoder().decode(Record.self, from: data) else {
-            return Arrangement.Kept(problem: unreadable("It is not an arrangement that jugi wrote."))
+            return Arrangement.Kept(problem: "\(arrangementFile.path): It is not an arrangement that jugi wrote.")
         }
-        guard record.home == home.path else { return Arrangement.Kept() }
         return Arrangement.Kept(Arrangement(
             loose: record.loose.compactMap { try? JobID($0) },
             headings: record.headings.compactMap { heading in
@@ -201,10 +198,9 @@ extension MenuFiles {
         ))
     }
 
-    /// Replaces the file with `arrangement` and the jugi home that it is about.
-    public func keep(_ arrangement: Arrangement, about home: URL) throws(StartError) {
+    /// Replaces the file with `arrangement`. Throws `JugiError.fileSystem` with the file's path.
+    public func saveArrangement(_ arrangement: Arrangement) throws {
         let json = JSONValue.object([
-            ("home", .string(home.path)),
             ("loose", .array(arrangement.loose.map { .string($0.rawValue) })),
             ("headings", .array(arrangement.headings.map { heading in
                 .object([
@@ -214,20 +210,14 @@ extension MenuFiles {
             })),
         ])
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try Data((json.serialized(expandedLevels: 2) + "\n").utf8).write(to: self.arrangement, options: .atomic)
-        } catch {
-            throw StartError("jugi could not keep how you arranged the panel in \(self.arrangement.path): \(error.localizedDescription)")
+            try Files.makeFolders(home)
+            try Files.write(Data((json.serialized(expandedLevels: 2) + "\n").utf8), to: arrangementFile)
+        } catch JugiError.fileSystem(_, let problem) {
+            throw JugiError.fileSystem(path: arrangementFile.path, problem: problem)
         }
     }
 
-    /// Short enough for the four lines that the panel gives a problem.
-    private func unreadable(_ problem: String) -> String {
-        "\(arrangement.path): \(problem) The panel shows the automatic order until you arrange it again."
-    }
-
     private struct Record: Decodable {
-        let home: String
         let loose: [String]
         let headings: [Heading]
 

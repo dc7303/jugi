@@ -45,12 +45,12 @@ struct AppSetup: Sendable {
         store.askLaunchd(userHome: userHome, launchctl: SystemLaunchctl(children: launchctlCalls))
     }
 
-    /// How the person arranged the panel for this jugi home, as the app's own file has it.
+    /// How the person arranged the panel, as `arrangement.json` in the jugi home has it.
     func readArrangement() -> Arrangement.Kept {
-        files.readArrangement(about: store.home)
+        store.readArrangement()
     }
 
-    /// The panel as the files have it now. `kept` is the arrangement that the app holds, or nil to read the app's own file.
+    /// The panel as the files have it now. `kept` is the arrangement that the app holds, or nil to read `arrangement.json`.
     func snapshot(now: Date = Date(), launchd: LaunchdAnswer?, kept: Arrangement.Kept? = nil) -> Snapshot {
         makeSnapshot(
             store.menuState(userHome: userHome, now: now, calendar: calendar, launchd: launchd, terminals: terminals),
@@ -293,18 +293,19 @@ final class AppModel {
         NSWorkspace.shared.open(setup.store.home)
     }
 
-    /// Changes how the panel is arranged, and keeps the result in the app's own file. The change starts from every job
+    /// Changes how the panel is arranged, and keeps the result in `arrangement.json`. The change starts from every job
     /// where the panel shows it, so the first one keeps the order that the person sees. A change that changes nothing
     /// writes nothing.
     func arrange(_ change: Arrangement.Change) {
         let next = snapshot.arrangement.applying(change)
         guard next != snapshot.arrangement else { return }
-        do throws(StartError) {
-            try setup.files.keep(next, about: setup.store.home)
+        do {
+            try setup.store.saveArrangement(next)
             kept = Arrangement.Kept(next)
             succeeded(.arrange)
         } catch {
-            banner = Banner(error.description, about: .arrange)
+            // The error names the file and the problem.
+            banner = Banner("jugi could not keep how you arranged the panel in \(error)", about: .arrange)
         }
         reload()
     }

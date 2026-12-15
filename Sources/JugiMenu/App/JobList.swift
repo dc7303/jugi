@@ -1,3 +1,4 @@
+import JugiCore
 import JugiMenuCore
 import SwiftUI
 

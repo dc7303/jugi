@@ -334,87 +334,90 @@ func aDropLandsAtTheNearestLineThatTheDraggedRowCanGoTo(_ test: DropCase) {
     #expect(steps(.job(job("p")), up: false) == [])
 }
 
-private let home = URL(filePath: "/Users/someone/.jugi", directoryHint: .isDirectory)
-
-private func arrangementFile(in userHome: URL) -> URL {
-    userHome.appending(path: "Library/Application Support/io.github.dc7303.jugi.menu/arrangement.json")
-}
-
-@Test func theArrangementLastsAcrossLaunches() throws {
+@Test func theArrangementLastsAcrossLaunchesInTheJugiHome() throws {
     try withTemporaryFolder { folder in
-        let files = MenuFiles(userHome: folder)
-        #expect(files.readArrangement(about: home) == Arrangement.Kept())
-        try files.keep(start, about: home)
-        #expect(MenuFiles(userHome: folder).readArrangement(about: home) == Arrangement.Kept(start))
-        try files.keep(Arrangement(), about: home)
-        #expect(MenuFiles(userHome: folder).readArrangement(about: home) == Arrangement.Kept())
+        let store = Store(home: folder)
+        #expect(store.readArrangement() == Arrangement.Kept())
+        try store.saveArrangement(start)
+        #expect(Store(home: folder).readArrangement() == Arrangement.Kept(start))
+        let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: folder.appending(component: "arrangement.json"))) as? [String: Any]
+        #expect(saved.map { Set($0.keys) } == ["loose", "headings"])
+        try store.saveArrangement(Arrangement())
+        #expect(Store(home: folder).readArrangement() == Arrangement.Kept())
     }
 }
 
-@Test func anArrangementAboutAnotherJugiHomeCountsAsNone() throws {
+/// The file that the app kept in its own folder named the jugi home, and reads as it did there once it is in the home.
+@Test func aFileThatNamesAJugiHomeReads() throws {
     try withTemporaryFolder { folder in
-        let files = MenuFiles(userHome: folder)
-        try files.keep(start, about: home)
-        #expect(files.readArrangement(about: URL(filePath: "/Users/someone/other-home", directoryHint: .isDirectory)) == Arrangement.Kept())
+        let store = Store(home: folder)
+        try write("""
+            {"home": "/Users/someone/.jugi", "loose": ["a"], "headings": [{"id": "sre", "name": "SRE", "jobs": ["c", "d"]}]}
+            """, to: store.arrangementFile)
+        #expect(store.readArrangement() == Arrangement.Kept(arrangement("a", headings: [heading("sre", "c", "d")])))
     }
 }
 
 @Test func readingDropsWhatIsNotAnIDAndKeepsTheFirstOfWhatAppearsTwice() throws {
     try withTemporaryFolder { folder in
+        let store = Store(home: folder)
         try write("""
-            {"home": "/Users/someone/.jugi", "loose": ["a", "Not An ID", "a", ""],
+            {"loose": ["a", "Not An ID", "a", ""],
              "headings": [{"id": "sre", "name": "SRE", "jobs": ["b", "a", "-x"]}, {"id": "", "name": "Lost", "jobs": ["c"]},
                           {"id": "cost", "name": "COST", "jobs": ["d", "b"]}, {"id": "sre", "name": "Again", "jobs": ["e"]}]}
-            """, to: arrangementFile(in: folder))
-        let kept = MenuFiles(userHome: folder).readArrangement(about: home)
-        #expect(kept == Arrangement.Kept(arrangement("a", headings: [heading("sre", "b"), heading("cost", "d", "e")])))
+            """, to: store.arrangementFile)
+        #expect(store.readArrangement() == Arrangement.Kept(arrangement("a", headings: [heading("sre", "b"), heading("cost", "d", "e")])))
     }
 }
 
-@Test(arguments: ["", "not JSON", "[]", #"{"home": "/Users/someone/.jugi"}"#, #"{"home": "/Users/someone/.jugi", "loose": "a", "headings": []}"#])
+@Test(arguments: ["", "not JSON", "[]", #"{"home": "/Users/someone/.jugi"}"#, #"{"loose": "a", "headings": []}"#])
 func aFileThatCannotBeReadGivesNoArrangementAndOneLineThatNamesItUntilAChangeReplacesIt(_ text: String) throws {
     try withTemporaryFolder { folder in
-        let files = MenuFiles(userHome: folder)
-        try write(text, to: arrangementFile(in: folder))
-        let kept = files.readArrangement(about: home)
+        let store = Store(home: folder)
+        try write(text, to: store.arrangementFile)
+        let kept = store.readArrangement()
         #expect(kept.arrangement == Arrangement())
         let problem = try #require(kept.problem)
-        #expect(problem.hasPrefix(arrangementFile(in: folder).path + ": "))
+        #expect(problem.hasPrefix(store.arrangementFile.path + ": "))
         #expect(!problem.contains("\n"))
 
         let shown = snapshot([entry("b"), entry("a", running)], kept.arrangement, problems: ["jobs/c/job.json: It is not valid JSON."], unreadable: kept.problem)
         #expect(shown.ids == ["a", "b"])
-        #expect(shown.problems == ["jobs/c/job.json: It is not valid JSON.", problem])
+        #expect(shown.problems == ["jobs/c/job.json: It is not valid JSON.", problem + " The panel shows the automatic order until you arrange it again."])
 
-        try files.keep(shown.arrangement.applying(.move(job("b"), to: .before(job("a")))), about: home)
-        #expect(files.readArrangement(about: home) == Arrangement.Kept(arrangement("b", "a")))
+        try store.saveArrangement(shown.arrangement.applying(.move(job("b"), to: .before(job("a")))))
+        #expect(store.readArrangement() == Arrangement.Kept(arrangement("b", "a")))
     }
 }
 
 /// The icon and the words for an empty panel are about jobs, so a problem with the arrangement changes neither.
 @Test func anArrangementThatCannotBeReadIsListedWithoutChangingTheIconOrTheWordsForNoJobs() {
     let shown = snapshot([], unreadable: "arrangement.json: It is not an arrangement that jugi wrote.")
-    #expect(shown.problems == ["arrangement.json: It is not an arrangement that jugi wrote."])
+    #expect(shown.problems == ["arrangement.json: It is not an arrangement that jugi wrote. The panel shows the automatic order until you arrange it again."])
     #expect(shown.look == .normal)
     #expect(shown.emptyMessage != nil)
 }
 
 @Test func aFileThatCannotBeOpenedGivesTheReason() throws {
     try withTemporaryFolder { folder in
-        try FileManager.default.createDirectory(at: arrangementFile(in: folder), withIntermediateDirectories: true)
-        let kept = MenuFiles(userHome: folder).readArrangement(about: home)
+        let store = Store(home: folder)
+        try FileManager.default.createDirectory(at: store.arrangementFile, withIntermediateDirectories: true)
+        let kept = store.readArrangement()
         #expect(kept.arrangement == Arrangement())
-        #expect(kept.problem?.hasPrefix(arrangementFile(in: folder).path + ": ") == true)
+        #expect(kept.problem?.hasPrefix(store.arrangementFile.path + ": ") == true)
     }
 }
 
-@Test func whenTheArrangementCannotBeKeptTheBannerSaysWhere() throws {
+/// The app's banner puts the error after "jugi could not keep how you arranged the panel in".
+@Test func whenTheArrangementCannotBeSavedTheErrorNamesTheFile() throws {
     try withTemporaryFolder { folder in
-        let appFolder = folder.appending(path: "Library/Application Support/io.github.dc7303.jugi.menu")
-        try write("", to: appFolder)
-        let error = #expect(throws: StartError.self) { try MenuFiles(userHome: folder).keep(start, about: home) }
-        #expect(error?.description.contains(appFolder.path) == true)
-        #expect(MenuFiles(userHome: folder).readArrangement(about: home).arrangement == Arrangement())
+        let home = folder.appending(component: "home")
+        try write("", to: home)
+        let store = Store(home: home)
+        let error = #expect(throws: JugiError.self) { try store.saveArrangement(start) }
+        guard case .fileSystem(let path, _)? = error else { throw Failure("saving gave \(String(describing: error))") }
+        #expect(path == store.arrangementFile.path)
+        #expect(store.readArrangement().arrangement == Arrangement())
     }
 }
 
