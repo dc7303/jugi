@@ -325,9 +325,21 @@ A row shows a mark, the name of the job, and one line:
 | Clock | `Next run tomorrow 09:00 · Last run succeeded` | The job waits for its next run. The line also says how the last run ended. |
 | Pause sign | `Paused · Last run succeeded` | The job is paused. |
 
-The line names one of these outcomes for the last run: succeeded, failed, timed out, was blocked, was stopped, or ended without a result. Jobs that need attention come first in the panel, then running jobs, then waiting jobs by their next run, then paused jobs.
+The line names one of these outcomes for the last run: succeeded, failed, timed out, was blocked, was stopped, or ended without a result. Until you arrange the panel, jobs that need attention come first, then running jobs, then waiting jobs by their next run, then paused jobs.
 
 Above the rows, the panel can show a notice about automatic runs. It shows a red banner when something that you asked for failed. Below the rows, under "jugi could not read some files", it lists each file of a job that it cannot read.
+
+### Arrange the jobs
+
+You can put the jobs in your own order and group them under headings. A *heading* is a short name, such as Reports, above the jobs that follow it. The order and the headings exist only in the panel. `jugi list` shows neither.
+
+- To move a job, press its name and drag the row up or down. A line shows where the row will land. Let go to put it there. To leave the row where it was, let go outside the list.
+- To add a heading, choose **Add Heading** in [the menu of the panel](#the-menu-of-the-panel). The heading appears at the end of the list with its name selected. Type a name, and press Return.
+- To put a job under a heading, drag its row there. A heading without jobs says "Drag jobs here" under its name, and these words light up when the row will land there.
+- To move a heading, press its name and drag. Its jobs move with it.
+- To rename or delete a heading, click the round button with three dots at the end of the heading, and choose **Rename Heading** or **Delete Heading**. After **Rename Heading**, type the new name and press Return, or press Escape to keep the old name. Deleting a heading keeps its jobs. They stay where they are in the list.
+
+Once you arrange the panel, the rows stay in your order. A job that needs attention is the exception. Its row shows at the top of the panel, where you cannot drag it, and goes back to its place when the job no longer needs attention. A job that you add later shows after the jobs that have no heading, right above the first heading.
 
 ### The menu of a row
 
@@ -352,6 +364,7 @@ The round button with three dots at the top of the panel opens the menu of the p
 
 | Item | What it does |
 | --- | --- |
+| **Add Heading** | Adds a heading at the end of the list and lets you type its name. See [Arrange the jobs](#arrange-the-jobs). |
 | **Open jugi folder** | Opens the folder `~/.jugi`, where jugi keeps your jobs and their runs, in the Finder. |
 | **Settings…** | Opens the window with the settings of the menu bar app, which [Change the settings of the menu bar app](#change-the-settings-of-the-menu-bar-app) describes. |
 | **Turn off automatic runs** | Turns automatic runs off. The menu hides the item while they are off. |
