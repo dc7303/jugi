@@ -9,7 +9,7 @@ struct Jugi: ParsableCommand {
         version: jugiVersion,
         subcommands: [
             Add.self, List.self, Show.self, Edit.self, Pause.self, Resume.self, Remove.self,
-            RunJob.self, ListRuns.self, Logs.self, Open.self, Stats.self, SchedulerCommand.self, DoctorCommand.self, TickCommand.self,
+            RunJob.self, Stop.self, ListRuns.self, Logs.self, Open.self, Stats.self, SchedulerCommand.self, DoctorCommand.self, TickCommand.self,
         ]
     )
 
