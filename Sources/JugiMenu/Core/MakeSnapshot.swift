@@ -26,7 +26,7 @@ public func makeSnapshot(
         loose: shown(arrangement.loose, pinned: false),
         groups: arrangement.headings.map { RowGroup(id: $0.id, name: $0.name, rows: shown($0.jobs, pinned: false)) },
         arrangement: arrangement,
-        problems: state.problems + [kept.problem].compactMap { $0 },
+        problems: state.problems + [kept.problem.map { "\($0) The panel shows the automatic order until you arrange it again." }].compactMap { $0 },
         emptyMessage: rows.isEmpty && state.problems.isEmpty ? "No jobs yet. Add a job to run an agent or a shell command on a schedule." : nil,
         terminals: state.terminals
     )
@@ -217,12 +217,13 @@ extension Outcome {
 }
 
 extension Arrangement {
-    /// The arrangement with each job of `entries` that it does not hold yet added after the jobs above the first heading,
-    /// in the automatic order among such jobs. So with nothing arranged, every job is in the automatic order.
+    /// The arrangement with each job of `entries` that it does not hold yet added after the jobs under the heading that
+    /// the job requested, or after the jobs above the first heading when the arrangement has no such heading, in the
+    /// automatic order among such jobs. So with nothing arranged, every job is in the automatic order.
     func holding(_ entries: [JobEntry]) -> Arrangement {
         let held = Set(jobs)
-        let added = entries.filter { !held.contains($0.job.id) }.sorted(by: order).map(\.job.id)
-        return Arrangement(loose: loose + added, headings: headings)
+        let added = entries.filter { !held.contains($0.job.id) }.sorted(by: order)
+        return added.reduce(self) { $0.adding($1.job.id, under: $1.requestedHeading) }
     }
 }
 

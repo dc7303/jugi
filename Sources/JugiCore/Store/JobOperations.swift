@@ -3,8 +3,11 @@ import Foundation
 // The rules behind add, edit, pause, resume, and rm. The command line and the menu bar app both call these.
 
 extension Store {
-    /// An empty or blank name in `settings` becomes the id.
-    public func addJob(_ id: JobID, settings: JobSettings, prompt: String, now: Date, calendar: Calendar) throws -> Job {
+    /// An empty or blank name in `settings` becomes the id. With `heading`, the job gets a `place.json` that asks the menu
+    /// bar panel to show it after the last job under that heading.
+    public func addJob(
+        _ id: JobID, settings: JobSettings, prompt: String, under heading: HeadingID? = nil, now: Date, calendar: Calendar
+    ) throws -> Job {
         var settings = settings
         if settings.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { settings.name = id.rawValue }
         let job = try Job(id: id, enabled: true, armedAt: now.wholeSeconds, settings: checked(settings, now: now, calendar: calendar))
@@ -17,6 +20,10 @@ extension Store {
         try Files.makeFolders(staging)
         do {
             try Files.write(Data(prompt.utf8), to: staging.appending(component: promptFile(id).lastPathComponent))
+            if let heading {
+                let place = JSONValue.object([("heading", .string(heading.rawValue))]).serialized(expandedLevels: 1) + "\n"
+                try Files.write(Data(place.utf8), to: staging.appending(component: placeFile(id).lastPathComponent))
+            }
             try write(job.json, readableAs: Job.self, to: staging.appending(component: jobFile(id).lastPathComponent))
             guard try Files.moveIntoPlace(staging, at: jobFolder(id)) else {
                 // Every job folder appears with its job.json, so a folder without one is what a removal left, or a

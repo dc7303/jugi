@@ -20,10 +20,12 @@ private func arrangement(_ loose: String..., headings: [Heading] = []) -> Arrang
     Arrangement(loose: loose.map(job), headings: headings)
 }
 
-private func entry(_ id: String, _ status: JobStatus = idle(at: 11)) -> JobEntry {
+private func entry(_ id: String, _ status: JobStatus = idle(at: 11), under heading: String? = nil) -> JobEntry {
     let settings = JobSettings(name: id, schedule: .hourly, cwd: "/tmp")
     let job = Job(id: job(id), enabled: true, armedAt: utc("2026-12-01T00:00:00Z"), settings: settings)
-    return JobEntry(job: job, status: status, newestRunNotSkipped: nil, newestRunWithSession: nil)
+    return JobEntry(
+        job: job, status: status, newestRunNotSkipped: nil, newestRunWithSession: nil, requestedHeading: heading.flatMap(HeadingID.init)
+    )
 }
 
 private func idle(at hour: Int) -> JobStatus {
@@ -103,6 +105,42 @@ extension Snapshot {
     #expect(shown.arrangement == arrangement("b", "going", "sooner", "later", headings: [heading("sre", "a")]))
 
     #expect(snapshot([entry("a"), entry("b"), entry("new", running)], arrangement("b", "a")).ids == ["b", "a", "new"])
+}
+
+@Test func aJobThatTheArrangementDoesNotHoldAndThatAsksForAHeadingShowsAtTheEndOfTheJobsUnderIt() {
+    let arranged = arrangement("a", headings: [heading("sre", "b"), heading("cost", "c")])
+    let entries = [
+        entry("a"), entry("b"), entry("c"), entry("later", idle(at: 20), under: "sre"), entry("sooner", idle(at: 12), under: "sre"),
+        entry("loose"),
+    ]
+    let shown = snapshot(entries, arranged)
+    #expect(shown.loose.map(\.id.rawValue) == ["a", "loose"])
+    #expect(shown.shownGroups == ["SRE: b sooner later", "COST: c"])
+    #expect(shown.arrangement == arrangement("a", "loose", headings: [heading("sre", "b", "sooner", "later"), heading("cost", "c")]))
+}
+
+@Test func aJobThatAsksForAHeadingAndNeedsAttentionShowsAtTheTopAndThenUnderTheHeading() {
+    let arranged = arrangement("a", headings: [heading("sre", "b")])
+    let blocked = snapshot([entry("a"), entry("b"), entry("new", attention, under: "sre")], arranged)
+    #expect(blocked.ids == ["new", "a", "b"])
+    #expect(blocked.shownGroups == ["SRE: b"])
+    #expect(snapshot([entry("a"), entry("b"), entry("new")], blocked.arrangement).shownGroups == ["SRE: b new"])
+}
+
+@Test func aJobThatAsksForAHeadingThatTheArrangementDoesNotHaveShowsWhereAJobThatAsksForNoneDoes() {
+    let arranged = arrangement("a", headings: [heading("sre", "b")])
+    let shown = snapshot([entry("a"), entry("b"), entry("new", under: "deleted")], arranged)
+    #expect(shown.loose.map(\.id.rawValue) == ["a", "new"])
+    #expect(shown.shownGroups == ["SRE: b"])
+    #expect(snapshot([entry("new", under: "sre")]).ids == ["new"])
+}
+
+@Test func aJobThatTheArrangementHoldsStaysWhereItIsWhicheverHeadingItAskedFor() {
+    let arranged = arrangement("a", headings: [heading("sre", "b"), heading("cost")])
+    let shown = snapshot([entry("a", under: "sre"), entry("b", under: "cost")], arranged)
+    #expect(shown.loose.map(\.id.rawValue) == ["a"])
+    #expect(shown.shownGroups == ["SRE: b", "COST: "])
+    #expect(shown.arrangement == arranged)
 }
 
 /// The first change starts from the arrangement of the snapshot, which holds every job where the panel shows it.
@@ -186,6 +224,56 @@ func aChangeMoves(_ test: MoveCase) {
     for id in [sre, cost, none] {
         #expect(snapshot(entries, start.applying(.deleteHeading(id))).ids == ["a", "b", "c", "d", "e"])
     }
+}
+
+@Test func moveToOffersTheJobsAboveEveryHeadingAndEachHeadingButWhereTheJobIs() {
+    let shown = snapshot(["a", "b", "c", "d", "e"].map { entry($0) }, start)
+    #expect(shown.moveTargets(of: job("a")).map(\.title) == ["SRE", "COST", "NONE"])
+    #expect(shown.moveTargets(of: job("c")).map(\.title) == ["No heading", "COST", "NONE"])
+    #expect(shown.moveTargets(of: job("e")).map(\.title) == ["No heading", "SRE", "NONE"])
+    #expect(shown.moveTargets(of: job("e")).map(\.id) == [nil, sre, none])
+    #expect(snapshot([entry("a"), entry("b")], arrangement("a", "b")).moveTargets(of: job("a")).isEmpty)
+    #expect(snapshot([entry("a"), entry("b")]).moveTargets(of: job("a")).isEmpty)
+}
+
+@Test func moveToMovesAJobAfterTheLastJobOfAHeadingOrAfterTheLastJobAboveEveryHeading() throws {
+    let shown = snapshot(["a", "b", "c", "d", "e"].map { entry($0) }, start)
+    func moving(_ id: String, to title: String) throws -> Arrangement {
+        let target = try #require(shown.moveTargets(of: job(id)).first { $0.title == title })
+        return shown.arrangement.applying(target.change)
+    }
+    #expect(try moving("a", to: "SRE") == arrangement("b", headings: [heading("sre", "c", "d", "a"), heading("cost", "e"), heading("none")]))
+    #expect(try moving("c", to: "No heading") == arrangement("a", "b", "c", headings: [heading("sre", "d"), heading("cost", "e"), heading("none")]))
+    #expect(try moving("e", to: "NONE") == arrangement("a", "b", headings: [heading("sre", "c", "d"), heading("cost"), heading("none", "e")]))
+}
+
+@Test func aJobThatNeedsAttentionMovesAndShowsInItsNewPlaceOnceItNoLongerNeedsAttention() throws {
+    let blocked = snapshot([entry("a"), entry("b"), entry("c", attention), entry("d"), entry("e")], start)
+    let target = try #require(blocked.moveTargets(of: job("c")).first { $0.title == "COST" })
+    let moved = blocked.arrangement.applying(target.change)
+    let stillBlocked = snapshot([entry("a"), entry("b"), entry("c", attention), entry("d"), entry("e")], moved)
+    #expect(stillBlocked.ids == ["c", "a", "b", "d", "e"])
+    #expect(stillBlocked.shownGroups == ["SRE: d", "COST: e", "NONE: "])
+    #expect(snapshot(["a", "b", "c", "d", "e"].map { entry($0) }, moved).shownGroups == ["SRE: d", "COST: e c", "NONE: "])
+}
+
+@Test func deletingAHeadingAsksFirstWhenAJobThatShowsIsUnderItAndSaysWhereTheJobsGo() {
+    let arranged = arrangement("a", headings: [heading("sre", "b", "c"), heading("cost", "d"), heading("ops", "e", "f"), heading("none")])
+    let shown = snapshot(["a", "b", "c", "d", "e", "f"].map { entry($0) }, arranged)
+    #expect(shown.deleteQuestion(for: sre) == "Delete the heading SRE? Its 2 jobs stay, with no heading.")
+    #expect(shown.deleteQuestion(for: cost) == "Delete the heading COST? Its job stays and moves under SRE.")
+    #expect(shown.deleteQuestion(for: HeadingID("ops")!) == "Delete the heading OPS? Its 2 jobs stay and move under COST.")
+    #expect(shown.deleteQuestion(for: none) == nil)
+    #expect(shown.deleteQuestion(for: HeadingID("unknown")!) == nil)
+    let first = snapshot(["a", "b"].map { entry($0) }, arrangement("a", headings: [heading("sre", "b")]))
+    #expect(first.deleteQuestion(for: sre) == "Delete the heading SRE? Its job stays, with no heading.")
+}
+
+@Test func aJobThatNeedsAttentionCountsForTheQuestionAndAJobThatIsGoneDoesNot() {
+    let arranged = arrangement("a", headings: [heading("sre", "b"), heading("cost", "c", "deleted"), heading("gone", "deleted-too")])
+    let shown = snapshot([entry("a"), entry("b"), entry("c", attention)], arranged)
+    #expect(shown.deleteQuestion(for: cost) == "Delete the heading COST? Its job stays and moves under SRE.")
+    #expect(shown.deleteQuestion(for: HeadingID("gone")!) == nil)
 }
 
 private let unchangingCases: [MoveCase] = [
@@ -345,87 +433,90 @@ func aDropLandsAtTheNearestLineThatTheDraggedRowCanGoTo(_ test: DropCase) {
     #expect(steps(.job(job("p")), up: false) == [])
 }
 
-private let home = URL(filePath: "/Users/someone/.jugi", directoryHint: .isDirectory)
-
-private func arrangementFile(in userHome: URL) -> URL {
-    userHome.appending(path: "Library/Application Support/io.github.dc7303.jugi.menu/arrangement.json")
-}
-
-@Test func theArrangementLastsAcrossLaunches() throws {
+@Test func theArrangementLastsAcrossLaunchesInTheJugiHome() throws {
     try withTemporaryFolder { folder in
-        let files = MenuFiles(userHome: folder)
-        #expect(files.readArrangement(about: home) == Arrangement.Kept())
-        try files.keep(start, about: home)
-        #expect(MenuFiles(userHome: folder).readArrangement(about: home) == Arrangement.Kept(start))
-        try files.keep(Arrangement(), about: home)
-        #expect(MenuFiles(userHome: folder).readArrangement(about: home) == Arrangement.Kept())
+        let store = Store(home: folder)
+        #expect(store.readArrangement() == Arrangement.Kept())
+        try store.saveArrangement(start)
+        #expect(Store(home: folder).readArrangement() == Arrangement.Kept(start))
+        let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: folder.appending(component: "arrangement.json"))) as? [String: Any]
+        #expect(saved.map { Set($0.keys) } == ["loose", "headings"])
+        try store.saveArrangement(Arrangement())
+        #expect(Store(home: folder).readArrangement() == Arrangement.Kept())
     }
 }
 
-@Test func anArrangementAboutAnotherJugiHomeCountsAsNone() throws {
+/// The file that the app kept in its own folder named the jugi home, and reads as it did there once it is in the home.
+@Test func aFileThatNamesAJugiHomeReads() throws {
     try withTemporaryFolder { folder in
-        let files = MenuFiles(userHome: folder)
-        try files.keep(start, about: home)
-        #expect(files.readArrangement(about: URL(filePath: "/Users/someone/other-home", directoryHint: .isDirectory)) == Arrangement.Kept())
+        let store = Store(home: folder)
+        try write("""
+            {"home": "/Users/someone/.jugi", "loose": ["a"], "headings": [{"id": "sre", "name": "SRE", "jobs": ["c", "d"]}]}
+            """, to: store.arrangementFile)
+        #expect(store.readArrangement() == Arrangement.Kept(arrangement("a", headings: [heading("sre", "c", "d")])))
     }
 }
 
 @Test func readingDropsWhatIsNotAnIDAndKeepsTheFirstOfWhatAppearsTwice() throws {
     try withTemporaryFolder { folder in
+        let store = Store(home: folder)
         try write("""
-            {"home": "/Users/someone/.jugi", "loose": ["a", "Not An ID", "a", ""],
+            {"loose": ["a", "Not An ID", "a", ""],
              "headings": [{"id": "sre", "name": "SRE", "jobs": ["b", "a", "-x"]}, {"id": "", "name": "Lost", "jobs": ["c"]},
                           {"id": "cost", "name": "COST", "jobs": ["d", "b"]}, {"id": "sre", "name": "Again", "jobs": ["e"]}]}
-            """, to: arrangementFile(in: folder))
-        let kept = MenuFiles(userHome: folder).readArrangement(about: home)
-        #expect(kept == Arrangement.Kept(arrangement("a", headings: [heading("sre", "b"), heading("cost", "d", "e")])))
+            """, to: store.arrangementFile)
+        #expect(store.readArrangement() == Arrangement.Kept(arrangement("a", headings: [heading("sre", "b"), heading("cost", "d", "e")])))
     }
 }
 
-@Test(arguments: ["", "not JSON", "[]", #"{"home": "/Users/someone/.jugi"}"#, #"{"home": "/Users/someone/.jugi", "loose": "a", "headings": []}"#])
+@Test(arguments: ["", "not JSON", "[]", #"{"home": "/Users/someone/.jugi"}"#, #"{"loose": "a", "headings": []}"#])
 func aFileThatCannotBeReadGivesNoArrangementAndOneLineThatNamesItUntilAChangeReplacesIt(_ text: String) throws {
     try withTemporaryFolder { folder in
-        let files = MenuFiles(userHome: folder)
-        try write(text, to: arrangementFile(in: folder))
-        let kept = files.readArrangement(about: home)
+        let store = Store(home: folder)
+        try write(text, to: store.arrangementFile)
+        let kept = store.readArrangement()
         #expect(kept.arrangement == Arrangement())
         let problem = try #require(kept.problem)
-        #expect(problem.hasPrefix(arrangementFile(in: folder).path + ": "))
+        #expect(problem.hasPrefix(store.arrangementFile.path + ": "))
         #expect(!problem.contains("\n"))
 
         let shown = snapshot([entry("b"), entry("a", running)], kept.arrangement, problems: ["jobs/c/job.json: It is not valid JSON."], unreadable: kept.problem)
         #expect(shown.ids == ["a", "b"])
-        #expect(shown.problems == ["jobs/c/job.json: It is not valid JSON.", problem])
+        #expect(shown.problems == ["jobs/c/job.json: It is not valid JSON.", problem + " The panel shows the automatic order until you arrange it again."])
 
-        try files.keep(shown.arrangement.applying(.move(job("b"), to: .before(job("a")))), about: home)
-        #expect(files.readArrangement(about: home) == Arrangement.Kept(arrangement("b", "a")))
+        try store.saveArrangement(shown.arrangement.applying(.move(job("b"), to: .before(job("a")))))
+        #expect(store.readArrangement() == Arrangement.Kept(arrangement("b", "a")))
     }
 }
 
 /// The icon and the words for an empty panel are about jobs, so a problem with the arrangement changes neither.
 @Test func anArrangementThatCannotBeReadIsListedWithoutChangingTheIconOrTheWordsForNoJobs() {
     let shown = snapshot([], unreadable: "arrangement.json: It is not an arrangement that jugi wrote.")
-    #expect(shown.problems == ["arrangement.json: It is not an arrangement that jugi wrote."])
+    #expect(shown.problems == ["arrangement.json: It is not an arrangement that jugi wrote. The panel shows the automatic order until you arrange it again."])
     #expect(shown.look == .normal)
     #expect(shown.emptyMessage != nil)
 }
 
 @Test func aFileThatCannotBeOpenedGivesTheReason() throws {
     try withTemporaryFolder { folder in
-        try FileManager.default.createDirectory(at: arrangementFile(in: folder), withIntermediateDirectories: true)
-        let kept = MenuFiles(userHome: folder).readArrangement(about: home)
+        let store = Store(home: folder)
+        try FileManager.default.createDirectory(at: store.arrangementFile, withIntermediateDirectories: true)
+        let kept = store.readArrangement()
         #expect(kept.arrangement == Arrangement())
-        #expect(kept.problem?.hasPrefix(arrangementFile(in: folder).path + ": ") == true)
+        #expect(kept.problem?.hasPrefix(store.arrangementFile.path + ": ") == true)
     }
 }
 
-@Test func whenTheArrangementCannotBeKeptTheBannerSaysWhere() throws {
+/// The app's banner puts the error after "jugi could not keep how you arranged the panel in".
+@Test func whenTheArrangementCannotBeSavedTheErrorNamesTheFile() throws {
     try withTemporaryFolder { folder in
-        let appFolder = folder.appending(path: "Library/Application Support/io.github.dc7303.jugi.menu")
-        try write("", to: appFolder)
-        let error = #expect(throws: StartError.self) { try MenuFiles(userHome: folder).keep(start, about: home) }
-        #expect(error?.description.contains(appFolder.path) == true)
-        #expect(MenuFiles(userHome: folder).readArrangement(about: home).arrangement == Arrangement())
+        let home = folder.appending(component: "home")
+        try write("", to: home)
+        let store = Store(home: home)
+        let error = #expect(throws: JugiError.self) { try store.saveArrangement(start) }
+        guard case .fileSystem(let path, _)? = error else { throw Failure("saving gave \(String(describing: error))") }
+        #expect(path == store.arrangementFile.path)
+        #expect(store.readArrangement().arrangement == Arrangement())
     }
 }
 

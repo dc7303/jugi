@@ -2,8 +2,10 @@ import Foundation
 
 /// The files under one jugi home:
 ///
+///     arrangement.json
 ///     jobs/<job-id>/job.json
 ///     jobs/<job-id>/prompt.md
+///     jobs/<job-id>/place.json
 ///     runs/<job-id>/.lock
 ///     runs/<job-id>/<run-id>/run.json
 public struct Store: Sendable {
@@ -171,6 +173,8 @@ public struct Store: Sendable {
     func jobFile(_ id: JobID) -> URL { jobFolder(id).appending(component: "job.json") }
 
     func promptFile(_ id: JobID) -> URL { jobFolder(id).appending(component: "prompt.md") }
+
+    func placeFile(_ id: JobID) -> URL { jobFolder(id).appending(component: "place.json") }
 
     func runsFolder(of job: JobID) -> URL {
         home.appending(components: "runs", job.rawValue, directoryHint: .isDirectory)

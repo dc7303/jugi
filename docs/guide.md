@@ -125,7 +125,7 @@ This example adds a job that writes a short report at 09:00 on every weekday. Ad
 ### Add a job in the menu bar
 
 1. Click the jugi icon in the menu bar to open the panel.
-2. Click the plus button at the top of the panel. While the panel has no jobs, it also shows **New job**, which does the same. The window **New Job** opens.
+2. Click the plus button at the top of the panel. While the panel has no jobs, it also shows **New job**, which does the same. To add the job under a heading of the panel, click the plus button at the end of that heading instead. The window **New Job** opens.
 
    <img src="images/new-job-form.png" width="480" alt="The form for a new job">
 
@@ -135,6 +135,7 @@ This example adds a job that writes a short report at 09:00 on every weekday. Ad
    | --- | --- |
    | **Name** | The name that the panel shows, such as `Daily report`. |
    | **ID** | A short name for the job in commands and in folder names. jugi makes it from the name, such as `daily-report`. If the name has no letters from a to z and no digits, such as a name in Korean, type an ID yourself. You cannot change the ID later. |
+   | **Heading** | The heading that the panel shows the job under, after the jobs already there. **No heading** puts the job after the jobs that have no heading. The form shows this field only for a new job, and only when the panel has [headings](#arrange-the-jobs). The plus button of a heading opens the form with that heading chosen. |
    | **Agent** | `claude` for Claude Code, or `codex` for Codex. `command` runs a shell command instead, as [Run a shell command](#run-a-shell-command) describes. |
    | **Model** and **Effort** | Leave both as they are, and the agent uses its own choice. Otherwise, type a model name that the agent knows, and choose an effort level. |
    | **Repeats** | **Every hour**, **Every day**, **Weekdays**, or **Custom**. For every day and for weekdays, type the **Time** on a 24-hour clock, such as `09:00`. **Custom** takes a cron expression, which [Add a job in Terminal](#add-a-job-in-terminal) explains. The form shows the next run under the schedule. |
@@ -167,6 +168,15 @@ Added daily-report. It runs next at Mon 2026-12-14 09:00.
 | `--cwd` | The working folder. Without it, the job works in the folder where you ran the command. |
 | `--prompt`, `--prompt-file` | The prompt as text, or the path of a file that holds the prompt. |
 | `--command` | A shell command to run in place of an agent and a prompt. See [Run a shell command](#run-a-shell-command). |
+| `--heading` | The name of a [heading](#arrange-the-jobs) of the panel, spelled exactly as you named it. The panel shows the job after the jobs under that heading. Without it, the job shows after the jobs that have no heading. |
+
+When no heading has the name you give with `--heading`, jugi adds no job and lists the headings:
+
+```text
+Error: The menu bar panel has no heading named 'Ops'. Its headings are 'SRE' and 'Reports'.
+```
+
+jugi also adds no job, and says why, when two headings have the name or the panel has no headings.
 
 A cron expression has five fields: minute, hour, day of the month, month, and day of the week. For example, `30 18 * * 5` is 18:30 on every Friday. [Schedule](reference/files.md#schedule) describes the fields. `jugi add --help` lists every option.
 
@@ -336,15 +346,18 @@ Above the rows, the panel can show a notice about automatic runs. It shows a red
 
 ### Arrange the jobs
 
-You can put the jobs in your own order and group them under headings. A *heading* is a short name, such as Reports, above the jobs that follow it. The order and the headings exist only in the panel. `jugi list` shows neither.
+You can put the jobs in your own order and group them under headings. A *heading* is a short name, such as Reports, above the jobs that follow it. The order and the headings are for the panel only. `jugi list` shows neither.
 
 - To move a job, press its name and drag the row up or down. A line shows where the row will land. Let go to put it there. To leave the row where it was, let go outside the list.
 - To add a heading, choose **Add Heading** in [the menu of the panel](#the-menu-of-the-panel). The heading appears at the end of the list with its name selected. Type a name, and press Return.
-- To put a job under a heading, drag its row there. A heading without jobs says "Drag jobs here" under its name, and these words light up when the row will land there.
+- To add a new job under a heading, click the plus button at the end of the heading. The form for a new job opens with that heading chosen, and the job shows after the jobs under the heading. In Terminal, `jugi add` does the same with `--heading` and the heading's name, as [Add a job in Terminal](#add-a-job-in-terminal) shows.
+- To put a job under a heading, drag its row there. A heading without jobs says "Drag jobs here" under its name, and these words light up when the row will land there. You can also choose **Move to** in the menu of the row, and then the heading, or **No heading**. The job goes after the jobs that are there.
 - To move a heading, press its name and drag. Its jobs move with it.
-- To rename or delete a heading, click the round button with three dots at the end of the heading, and choose **Rename Heading** or **Delete Heading**. After **Rename Heading**, type the new name and press Return, or press Escape to keep the old name. Deleting a heading keeps its jobs. They stay where they are in the list.
+- To rename or delete a heading, click the round button with three dots at the end of the heading, and choose **Rename Heading** or **Delete Heading**. After **Rename Heading**, type the new name and press Return, or press Escape to keep the old name. Deleting a heading keeps its jobs. They stay where they are in the list. When jobs are under the heading, the item reads **Delete Heading…**, and the panel asks first, under the heading, such as "Delete the heading SRE? Its 4 jobs stay and move under Reports." Click **Delete** to delete the heading, or **Cancel** to keep it.
 
 Once you arrange the panel, the rows stay in your order, also the row of a job whose last run failed. A job that needs attention is the exception. Its row shows at the top of the panel, where you cannot drag it, and goes back to its place when the job no longer needs attention. A job that you add later shows after the jobs that have no heading, right above the first heading.
+
+A job that you add under a heading, with the plus button of the heading or with `jugi add --heading`, shows after the jobs under that heading instead.
 
 ### The menu of a row
 
@@ -355,6 +368,7 @@ The round button with three dots at the end of a row opens the menu of the row. 
 | **Run now** | Starts a run at once. |
 | **Pause** or **Resume** | Stops or starts the automatic runs of the job. |
 | **Edit…** | Opens the form with the settings of the job. |
+| **Move to** | Moves the job under another heading, or to the jobs that have no heading. The panel offers it while it has headings. |
 | **Open last conversation in Terminal** | Opens the conversation of the newest run that has one, so that you can read it and go on with the agent. The item names the app that opens the conversation, which is one of [the settings](#change-the-settings-of-the-menu-bar-app). |
 | **Copy command to open last conversation** | Copies a command that opens the same conversation when you paste it into any terminal app. |
 | **Show last run in Finder** | Shows the folder that holds the files of the newest run. |
@@ -512,7 +526,7 @@ To change a job in the menu bar, choose **Edit…** in the menu of its row. The 
 | **Environment** | Variables that the job sets for the agent or the command, one `KEY=VALUE` on each line | `--env` |
 | **Extra arguments** | More options for the command of the agent, one on each line. Keep a secret out of them, as [What jugi runs and what it keeps](#what-jugi-runs-and-what-it-keeps) explains. | `--extra-arg` |
 
-In Terminal, `jugi edit` takes the options of `jugi add`:
+In Terminal, `jugi edit` takes the options of `jugi add`, except `--heading`. To move a job under another heading, use **Move to** in the menu of its row. This command changes the schedule:
 
 ```sh
 jugi edit daily-report --cron "30 18 * * 5"

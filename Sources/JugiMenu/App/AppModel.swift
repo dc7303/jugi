@@ -45,17 +45,31 @@ struct AppSetup: Sendable {
         store.askLaunchd(userHome: userHome, launchctl: SystemLaunchctl(children: launchctlCalls))
     }
 
-    /// How the person arranged the panel for this jugi home, as the app's own file has it.
+    /// How the person arranged the panel, as `arrangement.json` in the jugi home has it.
     func readArrangement() -> Arrangement.Kept {
-        files.readArrangement(about: store.home)
+        store.readArrangement()
     }
 
-    /// The panel as the files have it now. `kept` is the arrangement that the app holds, or nil to read the app's own file.
+    /// The panel as the files have it now. `kept` is the arrangement that the app holds, or nil to read `arrangement.json`.
     func snapshot(now: Date = Date(), launchd: LaunchdAnswer?, kept: Arrangement.Kept? = nil) -> Snapshot {
         makeSnapshot(
             store.menuState(userHome: userHome, now: now, calendar: calendar, launchd: launchd, terminals: terminals),
             now: now, calendar: calendar, kept: kept ?? readArrangement()
         )
+    }
+}
+
+/// What the panel asks about before it deletes it, under its row or its heading.
+enum Deletion: Equatable {
+    case job(JobID)
+    case heading(HeadingID)
+
+    /// Whether `snapshot` still gives the question: the job's row offers Delete, or the heading holds a job that shows.
+    func asks(in snapshot: Snapshot) -> Bool {
+        switch self {
+        case .job(let id): snapshot.rows.contains { $0.id == id && $0.actions.contains(.delete) }
+        case .heading(let id): snapshot.deleteQuestion(for: id) != nil
+        }
     }
 }
 
@@ -66,7 +80,8 @@ final class AppModel {
     private(set) var snapshot: Snapshot
     var banner: Banner?
     private(set) var starting: Set<JobID> = []
-    var confirmingDelete: JobID?
+    /// The job or the heading whose delete the panel asks about.
+    var confirmingDelete: Deletion?
     /// The heading whose name the person types in place.
     var renaming: HeadingID?
     /// The change that `jugi scheduler` is making while it runs.
@@ -200,9 +215,7 @@ final class AppModel {
         let next = makeSnapshot(state, now: now, calendar: setup.calendar, boxes: boxes, kept: kept)
         boxes = next.keeping(boxes)
         starting = starting.filter { id in next.rows.contains { $0.id == id && $0.mark != .running } }
-        if let id = confirmingDelete, !next.rows.contains(where: { $0.id == id && $0.actions.contains(.delete) }) {
-            confirmingDelete = nil
-        }
+        if let deletion = confirmingDelete, !deletion.asks(in: next) { confirmingDelete = nil }
         if let id = renaming, !next.groups.contains(where: { $0.id == id }) { renaming = nil }
         tell(next, schedulerKnown: state.scheduler != nil)
         guard next != snapshot else { return }
@@ -228,7 +241,7 @@ final class AppModel {
                 NSWorkspace.shared.activateFileViewerSelecting([setup.store.runFolder(run, of: row.id)])
             }
         case .delete:
-            confirmingDelete = row.id
+            confirmingDelete = .job(row.id)
         case .showWhatWentWrong:
             boxes[row.id] = .shown
             reload()
@@ -293,20 +306,32 @@ final class AppModel {
         NSWorkspace.shared.open(setup.store.home)
     }
 
-    /// Changes how the panel is arranged, and keeps the result in the app's own file. The change starts from every job
+    /// Changes how the panel is arranged, and keeps the result in `arrangement.json`. The change starts from every job
     /// where the panel shows it, so the first one keeps the order that the person sees. A change that changes nothing
     /// writes nothing.
     func arrange(_ change: Arrangement.Change) {
         let next = snapshot.arrangement.applying(change)
         guard next != snapshot.arrangement else { return }
-        do throws(StartError) {
-            try setup.files.keep(next, about: setup.store.home)
+        do {
+            try setup.store.saveArrangement(next)
             kept = Arrangement.Kept(next)
             succeeded(.arrange)
         } catch {
-            banner = Banner(error.description, about: .arrange)
+            // The error names the file and the problem.
+            banner = Banner("jugi could not keep how you arranged the panel in \(error)", about: .arrange)
         }
         reload()
+    }
+
+    /// Deletes the heading at once when no job that the panel shows is under it, and otherwise asks first, under the
+    /// heading. `asked` is for the answer to that question.
+    func deleteHeading(_ id: HeadingID, asked: Bool = false) {
+        if !asked, snapshot.deleteQuestion(for: id) != nil {
+            confirmingDelete = .heading(id)
+            return
+        }
+        if confirmingDelete == .heading(id) { confirmingDelete = nil }
+        arrange(.deleteHeading(id))
     }
 
     /// Adds a heading at the end of the list, and lets the person type its name at once.
@@ -380,8 +405,9 @@ final class AppModel {
         readLoginStatus()
     }
 
-    func newJob() {
-        form.show(JobForm(), model: self)
+    /// Opens the form of a new job, with `heading` chosen, or no heading.
+    func newJob(under heading: HeadingID? = nil) {
+        form.show(JobForm(headings: snapshot.arrangement.headings, under: heading), model: self)
     }
 
     func openSettings() {

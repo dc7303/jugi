@@ -60,14 +60,21 @@ public struct JobForm: Equatable, Sendable {
     public var extraArgs: String
     /// The settings of the job that the form cannot show as they are.
     public let kept: Kept
+    /// The headings of the panel that a new job can go under, from the top down. None in the form of a job.
+    public let headings: [Heading]
+    /// The heading that a new job goes under, or nil for the jobs above every heading.
+    public var heading: HeadingID?
 
     private var typedID: String
     private var idFollowsName: Bool
     /// The job the form opened and its fields as the form showed them, so that a save changes only what the person changed.
     private var opened: Opened?
 
-    public init() {
+    /// `heading` counts only when it is one of `headings`.
+    public init(headings: [Heading] = [], under heading: HeadingID? = nil) {
         let defaults = JobSettings(schedule: .daily(at: try! TimeOfDay(parsing: "09:00")), cwd: "")
+        self.headings = headings
+        self.heading = headings.contains { $0.id == heading } ? heading : nil
         editing = nil
         typedID = ""
         idFollowsName = true
@@ -95,6 +102,8 @@ public struct JobForm: Equatable, Sendable {
     /// `prompt` is what the job's prompt.md holds, which is the command of a command job.
     public init(job: Job, prompt: String) {
         let settings = job.settings
+        headings = []
+        heading = nil
         editing = job.id
         typedID = job.id.rawValue
         idFollowsName = false
@@ -173,7 +182,7 @@ public struct JobForm: Equatable, Sendable {
         do {
             switch try plan(in: store) {
             case .add(let id, let settings, let text):
-                return try store.addJob(id, settings: settings, prompt: text, now: now, calendar: calendar)
+                return try store.addJob(id, settings: settings, prompt: text, under: heading, now: now, calendar: calendar)
             case .edit(let job, let changes, let text):
                 guard !changes.isEmpty || text != nil else { return job }
                 return try store.editJob(job.id, prompt: text, now: now, calendar: calendar) { settings in

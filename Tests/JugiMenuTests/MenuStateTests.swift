@@ -76,6 +76,25 @@ private struct StandInLaunchctl: Launchctl {
 private let utcCalendar = calendar("UTC")
 private let succeeded = Outcome.succeeded(summary: "Posted the report.")
 
+@Test func aJobAddedUnderAHeadingShowsAtTheEndOfTheJobsUnderIt() throws {
+    try withTemporaryFolder { folder in
+        let home = Home(folder: folder)
+        let held = try home.add("cost-report", name: "Cost report")
+        let sre = HeadingID("sre")!
+        try home.store.saveArrangement(Arrangement(headings: [Heading(id: sre, name: "SRE", jobs: [held])]))
+        let settings = JobSettings(name: "Daily report", schedule: .daily(at: try TimeOfDay(parsing: "10:00")), cwd: folder.path)
+        let added = try JobID("daily-report")
+        _ = try home.store.addJob(added, settings: settings, prompt: "Summarize yesterday.", under: sre, now: addedAt, calendar: utcCalendar)
+        try home.add("loose", name: "Loose")
+
+        let state = home.state()
+        #expect(state.entries.map(\.requestedHeading) == [nil, sre, nil])
+        let shown = makeSnapshot(state, now: now, calendar: utcCalendar, kept: home.store.readArrangement())
+        #expect(shown.loose.map(\.id.rawValue) == ["loose"])
+        #expect(shown.groups.map { $0.rows.map(\.id) } == [[held, added]])
+    }
+}
+
 @Test func aJobThatAPrecheckBlockedComesWithWhatThePrecheckPrinted() throws {
     try withTemporaryFolder { folder in
         let home = Home(folder: folder)

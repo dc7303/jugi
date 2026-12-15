@@ -593,3 +593,34 @@ private func commandSettings(cwd: String) -> JobSettings {
         #expect(try store.loadPrompt(id) == "./report.sh --post")
     }
 }
+
+private let headings = [Heading(id: HeadingID("sre")!, name: "SRE"), Heading(id: HeadingID("cost")!, name: "Cost")]
+
+@Test func aNewFormOffersTheHeadingsWithTheOneItOpenedUnderChosen() {
+    let form = JobForm(headings: headings, under: HeadingID("cost"))
+    #expect(form.headings == headings)
+    #expect(form.heading == HeadingID("cost"))
+    #expect(JobForm(headings: headings).heading == nil)
+    #expect(JobForm(headings: headings, under: HeadingID("deleted")).heading == nil)
+    #expect(JobForm().headings.isEmpty)
+}
+
+@Test func theFormOfAJobOffersNoHeadings() {
+    let form = JobForm(job: job(everySetting(cwd: "/work")), prompt: "Summarize yesterday.")
+    #expect(form.headings.isEmpty)
+    #expect(form.heading == nil)
+}
+
+@Test(arguments: [nil, "cost"])
+func savingANewJobAsksForTheChosenHeading(_ heading: String?) throws {
+    try withTemporaryFolder { folder in
+        let store = Store(home: folder.appending(component: "home", directoryHint: .isDirectory))
+        var form = JobForm(headings: headings, under: heading.flatMap(HeadingID.init))
+        form.name = "Daily report"
+        form.cwd = folder.path
+        form.prompt = "Summarize yesterday."
+
+        let saved = try form.save(to: store, now: now, calendar: utcCalendar)
+        #expect(store.requestedHeading(of: saved.id) == heading.flatMap(HeadingID.init))
+    }
+}

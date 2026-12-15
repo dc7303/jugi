@@ -38,8 +38,8 @@ struct RowView: View {
                 if let lastRun = row.lastRun, lastRun.isOpen {
                     LastRunView(lastRun: lastRun, expanded: blockOpen) { model.perform($0, on: row) }
                 }
-                if model.confirmingDelete == row.id {
-                    DeleteConfirmation(name: row.name) {
+                if model.confirmingDelete == .job(row.id) {
+                    DeleteConfirmation(question: "Delete \(row.name) and its run records?") {
                         model.confirmingDelete = nil
                     } delete: {
                         model.delete(row.id)
@@ -68,10 +68,26 @@ struct RowMenu: View {
     let model: AppModel
 
     var body: some View {
+        let targets = model.snapshot.moveTargets(of: row.id)
         ForEach(row.actions, id: \.self) { action in
             if action == .delete { Divider() }
             Button(action.title(opener: model.snapshot.terminals.opener.name)) { model.perform(action, on: row) }
                 .disabled(action == .runNow && model.starting.contains(row.id))
+            if action == .edit, !targets.isEmpty {
+                Menu("Move to") { MoveToItems(targets: targets, model: model) }
+            }
+        }
+    }
+}
+
+/// The items of Move to in a row's menu.
+struct MoveToItems: View {
+    let targets: [MoveTarget]
+    let model: AppModel
+
+    var body: some View {
+        ForEach(targets) { target in
+            Button(target.title) { model.arrange(target.change) }
         }
     }
 }
@@ -220,14 +236,15 @@ private struct Cut: ViewModifier {
     }
 }
 
-private struct DeleteConfirmation: View {
-    let name: String
+/// The question that a delete asks, under the row or the heading that it deletes.
+struct DeleteConfirmation: View {
+    let question: String
     let cancel: () -> Void
     let delete: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Delete \(name) and its run records?")
+            Text(question)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
