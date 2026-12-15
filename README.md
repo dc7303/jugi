@@ -14,7 +14,7 @@ The same two syllables also mean "giving", as in 물 주기, watering a plant. T
 
 ## Build and test from source
 
-You need macOS 14 or later and Xcode 16 or later.
+You need macOS 14 or later. To build jugi, you need Xcode 16 or later, or the Command Line Tools for Xcode 16 or later. To run the tests, you need Xcode 26 or later, because the tests use exit tests, which came with Swift 6.2.
 
 ```sh
 git clone https://github.com/dc7303/jugi.git
