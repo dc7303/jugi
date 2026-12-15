@@ -2,7 +2,8 @@ import JugiMenuCore
 import SwiftUI
 
 /// The panel's list: the rows of the jobs that need attention, then the other rows above the first heading, then each
-/// heading with its rows. The person arranges it by dragging a row or a heading, and a line shows where it will land.
+/// heading with its rows. The person arranges it by dragging a row or a heading, and a line, or the hint of a heading
+/// with no rows, shows where it will land.
 struct JobList: View {
     let model: AppModel
     @State private var height: CGFloat = 0
@@ -24,19 +25,37 @@ struct JobList: View {
         return snapshot.drop(of: item, at: height, spans: spans, showing: (showing.lowerBound - reach)...(showing.upperBound + reach))
     }
 
-    /// How far down the list the line that shows where the dragged row will land is drawn, wholly inside the part of the
-    /// list that shows.
-    private var dropLine: Double? {
+    /// How the list shows where the dragged row or heading will land.
+    private enum Landing {
+        /// The hint of a heading with no rows lights up, while it shows whole.
+        case hint(HeadingID)
+        /// A line this far down the list, wholly inside the part that shows, which starts `indent` from the left.
+        case line(top: Double, indent: CGFloat)
+
+        var litHint: ListItem? {
+            if case .hint(let heading) = self { .hint(heading) } else { nil }
+        }
+    }
+
+    private var landing: Landing? {
         guard let drag, let height = drag.height, let drop = drop(of: drag.item, at: height, showing: drag.showing) else { return nil }
-        return min(max(drop.line - Self.lineThickness / 2, drag.showing.lowerBound), drag.showing.upperBound - Self.lineThickness)
+        if case .move(_, to: .end(of: let heading?)) = drop.change, snapshot.groups.first(where: { $0.id == heading })?.rows.isEmpty == true,
+           let hint = spans[.hint(heading)], drag.showing.contains(hint.lowerBound), drag.showing.contains(hint.upperBound) {
+            return .hint(heading)
+        }
+        let top = min(max(drop.line - DropLine.height / 2, drag.showing.lowerBound), drag.showing.upperBound - DropLine.height)
+        // A job's line starts where the rows' names do, and a heading's where the headings' names do.
+        let indent: CGFloat = if case .heading = drag.item { 8 } else { 32 }
+        return .line(top: top, indent: indent)
     }
 
     var body: some View {
+        let landing = landing
         ScrollViewReader { scroll in
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(entries) { entry in
-                        view(entry)
+                        view(entry, lit: entry.id == landing?.litHint)
                             .opacity(drag.map { entry.moves(with: $0.item) } == true ? 0.4 : 1)
                             .onGeometryChange(for: ClosedRange<Double>.self) { proxy in
                                 let frame = proxy.frame(in: .named(Self.space))
@@ -57,13 +76,8 @@ struct JobList: View {
                     }
                 }
                 .overlay(alignment: .top) {
-                    if let dropLine {
-                        Capsule()
-                            .fill(Color.accentColor)
-                            .frame(height: Self.lineThickness)
-                            .padding(.horizontal, 8)
-                            .offset(y: dropLine)
-                            .allowsHitTesting(false)
+                    if case .line(let top, let indent) = landing {
+                        DropLine().padding(.leading, indent).padding(.trailing, 12).offset(y: top)
                     }
                 }
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
@@ -115,7 +129,7 @@ struct JobList: View {
     }
 
     @ViewBuilder
-    private func view(_ entry: Entry) -> some View {
+    private func view(_ entry: Entry, lit: Bool) -> some View {
         switch entry.kind {
         case .row(let row):
             VStack(spacing: 0) {
@@ -130,14 +144,32 @@ struct JobList: View {
         case .hint:
             Text("Drag jobs here")
                 .font(.callout)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(lit ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 36)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .overlay {
+                    if lit { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: 2) }
+                }
+                .padding(.leading, 28)
                 .padding(.trailing, 12)
-                .padding(.top, 2)
-                .padding(.bottom, 8)
+                .padding(.bottom, 4)
                 .allowsHitTesting(false)
         }
+    }
+}
+
+/// The line that shows where a dragged row or heading will land, as macOS lists draw it.
+private struct DropLine: View {
+    static let height: CGFloat = 8
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Circle().strokeBorder(Color.accentColor, lineWidth: 2).frame(width: Self.height, height: Self.height)
+            Capsule().fill(Color.accentColor).frame(height: 2)
+        }
+        .frame(height: Self.height)
+        .allowsHitTesting(false)
     }
 }
 
