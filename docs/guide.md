@@ -22,7 +22,7 @@ Both parts read the same files, so a job that you add in one part shows in the o
 
 A run can stop because it needs you, for example when a login expired. jugi calls such a run *blocked*. jugi then holds the job, marks it in the menu bar, and posts a notification. After you fix the cause and a new run succeeds, the job runs on its schedule again.
 
-A run can also fail or time out. jugi then marks the job in the menu bar in red and posts a notification too, but it does not hold the job, so the job runs again at its next scheduled time.
+A run can also fail or time out. jugi then marks the job too, with a red mark on its row in the panel, and posts a notification, but it does not hold the job, so the job runs again at its next scheduled time.
 
 jugi starts the agent or the command under your account while nobody watches, and it keeps what they printed. Before a job handles a key, a token, or another secret, read [What jugi runs and what it keeps](#what-jugi-runs-and-what-it-keeps).
 
