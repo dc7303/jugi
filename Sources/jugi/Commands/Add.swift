@@ -17,6 +17,9 @@ struct Add: ParsableCommand {
 
     @OptionGroup var options: JobOptions
 
+    @Option(help: ArgumentHelp("Name of a heading in the menu bar panel. The panel shows the job after the jobs under it.", valueName: "name"))
+    var heading: String?
+
     func run() throws {
         let context = Context.current()
         let id = try JobID(id)
@@ -24,11 +27,15 @@ struct Add: ParsableCommand {
             throw CommandError("Give a schedule with one of --cron, --daily, --weekdays, or --hourly.")
         }
         try options.checkCommandJob()
+        let under = try heading.map { try context.store.readArrangement().heading(named: $0) }
         let prompt = try options.command ?? options.promptText() ?? promptFromStandardInput()
         var settings = JobSettings(schedule: schedule, cwd: context.currentDirectory.path)
         try options.apply(to: &settings, currentDirectory: context.currentDirectory)
-        let job = try context.store.addJob(id, settings: settings, prompt: prompt, now: context.now, calendar: context.calendar)
-        print("Added \(job.id). \(nextRunSentence(job, context))")
+        let job = try context.store.addJob(
+            id, settings: settings, prompt: prompt, under: under, now: context.now, calendar: context.calendar
+        )
+        let place = heading.map { " under the heading \($0)" } ?? ""
+        print("Added \(job.id)\(place). \(nextRunSentence(job, context))")
         printWarnings(job)
     }
 

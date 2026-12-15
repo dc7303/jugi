@@ -178,7 +178,48 @@ extension Arrangement {
             self.arrangement = arrangement
             self.problem = problem
         }
+
+        /// The id of the one heading whose name is exactly `name`.
+        public func heading(named name: String) throws(HeadingNameError) -> HeadingID {
+            if let problem { throw .unreadable(problem) }
+            let headings = arrangement.headings
+            guard !headings.isEmpty else { throw .noHeadings }
+            let named = headings.filter { $0.name == name }
+            guard named.count < 2 else { throw .several(name: name, count: named.count) }
+            guard let heading = named.first else { throw .noMatch(name: name, headings: headings.map(\.name)) }
+            return heading.id
+        }
     }
+}
+
+/// Why no heading of the menu bar panel answers to a name, in the words of `jugi add --heading`.
+public enum HeadingNameError: Error, Equatable, Sendable, CustomStringConvertible {
+    /// `arrangement.json` cannot be read: its path and why.
+    case unreadable(String)
+    case noHeadings
+    /// `headings` holds the name of every heading, from the top of the panel down.
+    case noMatch(name: String, headings: [String])
+    case several(name: String, count: Int)
+
+    public var description: String {
+        switch self {
+        case .unreadable(let problem):
+            "jugi cannot read the headings of the menu bar panel. \(problem) Arrange the panel again, which writes the file anew, or add the job without --heading."
+        case .noHeadings:
+            "The menu bar panel has no headings. Add one with Add Heading in the panel's menu, or add the job without --heading."
+        case .noMatch(let name, let headings):
+            "The menu bar panel has no heading named '\(name)'. "
+                + (headings.count == 1 ? "Its heading is " : "Its headings are ") + andList(headings.map { "'\($0)'" }) + "."
+        case .several(let name, let count):
+            "The menu bar panel has \(count) headings named '\(name)'. Rename them in the panel so that each has a name of its own, then add the job again."
+        }
+    }
+}
+
+/// "a", "a and b", or "a, b, and c".
+private func andList(_ items: [String]) -> String {
+    guard items.count > 2 else { return items.joined(separator: " and ") }
+    return items.dropLast().joined(separator: ", ") + ", and " + items[items.count - 1]
 }
 
 extension Store {
