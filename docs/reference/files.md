@@ -8,10 +8,12 @@ The home folder is `$JUGI_HOME`, or `~/.jugi` when `JUGI_HOME` is unset or empty
 
 ```
 <home>/
+  arrangement.json
   jobs/
     <job-id>/
       job.json
       prompt.md
+      place.json
   runs/
     <job-id>/
       .lock
@@ -41,7 +43,7 @@ A command that is killed while it writes leaves its temporary file or folder beh
 
 A folder under `jobs/` that has no `job.json` is not a job. Folder names under `runs/<job-id>/` that are not run ids are ignored.
 
-`jugi add` writes `job.json` and `prompt.md` into a folder named `jobs/.<job-id>.<random>.tmp/`, then renames that folder to `jobs/<job-id>/`. A new job therefore appears with both files or not at all. When two adds of the same id run at once, one rename succeeds, and the other add fails without changing the job.
+`jugi add` writes `job.json` and `prompt.md`, and `place.json` for a job added under a heading, into a folder named `jobs/.<job-id>.<random>.tmp/`, then renames that folder to `jobs/<job-id>/`. A new job therefore appears with all its files or not at all. The form for a new job in the menu bar app adds a job the same way. When two adds of the same id run at once, one rename succeeds, and the other add fails without changing the job.
 
 ### Keeping runs on another disk
 
@@ -122,6 +124,26 @@ A pause moves `armedAt` as a resume does, so a block from before the pause stops
 ## jobs/&lt;job-id&gt;/prompt.md
 
 The prompt given to the agent, as UTF-8 text, exactly as it was given. It is not empty and not only whitespace. A command job keeps its shell command here instead.
+
+## jobs/&lt;job-id&gt;/place.json
+
+```json
+{
+  "heading": "0f6e2c1a-9b7d-4e53-8a41-6c2d5e9f3b70"
+}
+```
+
+The heading of the menu bar panel that a new job asks to show under. `jugi add --heading` writes it, and so does the menu bar app's form for a new job when its **Heading** field names a heading. Each writes it with the job's other files, as [Home folder](#home-folder) says. A job added without a heading has no such file, and nothing changes the file afterwards. It has no `schemaVersion`.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `heading` | string | The `id` of a heading in [arrangement.json](#arrangementjson). |
+
+The file matters only while the arrangement does not hold the job, which is from the moment the job appears until the person next changes the arrangement in the panel. During that time the panel shows the job after the last job under that heading. When the arrangement has no heading with that `id`, or the file cannot be read, the panel shows the job where it shows a new job without the file, after the last job under no heading. The next change keeps the job where it shows, and from then on the file changes nothing. `jugi rm` deletes it with the rest of the job's folder.
+
+## arrangement.json
+
+How the person arranged the menu bar panel: the order of the jobs, and the headings with the jobs under each. The menu bar app is the only program that writes it. It writes the whole file at each change that the person makes in the panel, such as dragging a row or adding a heading. `jugi add --heading` reads it to find the heading that has the name it was given, and no other command reads it, so the order and the headings change nothing in what `jugi list` and `jugi show` print. With no file, the panel shows the automatic order and has no headings. It has no `schemaVersion`. [Order and headings](menubar.md#order-and-headings) shows the file, its keys, and how the app reads it.
 
 ## runs/&lt;job-id&gt;/.lock
 
