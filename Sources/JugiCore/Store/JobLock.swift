@@ -78,19 +78,24 @@ public struct JobLock: Sendable {
     }
 
     public func isHeld() throws -> Bool {
+        try holder() != nil
+    }
+
+    /// The process that holds the lock, or nil when none does. It is this process when this process holds it.
+    func holder() throws -> pid_t? {
         try heldByThisProcess.withLock { held in
             let path = url.path
-            guard let file = try FileIdentity(path: path) else { return false }
-            if held[file] != nil { return true }
+            guard let file = try FileIdentity(path: path) else { return nil }
+            if held[file] != nil { return getpid() }
             let descriptor = open(path, O_RDONLY | O_CLOEXEC)
             guard descriptor >= 0 else {
-                if errno == ENOENT { return false }
+                if errno == ENOENT { return nil }
                 throw Files.failure(path)
             }
             defer { close(descriptor) }
             var request = Self.wholeFileWriteLock()
             guard fcntl(descriptor, F_GETLK, &request) == 0 else { throw Files.failure(path) }
-            return request.l_type != F_UNLCK
+            return request.l_type == F_UNLCK ? nil : request.l_pid
         }
     }
 

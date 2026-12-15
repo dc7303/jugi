@@ -126,6 +126,8 @@ final class OtherProcess {
 
     var isRunning: Bool { process.isRunning }
 
+    var pid: Int32 { process.processIdentifier }
+
     func stop() {
         try? input.fileHandleForWriting.close()
         process.waitUntilExit()
