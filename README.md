@@ -1,6 +1,6 @@
 <h1><img src="icon/app.svg" width="128" height="128" alt="" align="absmiddle"> jugi</h1>
 
-jugi is a macOS tool that runs Claude Code and Codex on a schedule and shows the state of each job in the menu bar. When an expired login blocks a run, jugi stops running that job, flags it in the menu bar, and posts a notification. After you log in again and a rerun succeeds, the job goes back to its schedule.
+jugi is a macOS tool that runs Claude Code, Codex, and shell commands on a schedule and shows the state of each job in the menu bar. When an expired login blocks a run, jugi stops running that job, flags it in the menu bar, and posts a notification. After you log in again and a rerun succeeds, the job goes back to its schedule.
 
 jugi is pre-release, so you build it from source. The [user guide](docs/guide.md) shows how to install jugi, add a job, read the menu bar, fix a blocked run, and remove jugi.
 

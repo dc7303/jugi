@@ -463,7 +463,7 @@ func theActionsOfARow(_ test: ActionCase) throws {
 
 @Test func withNoJobsAndNoProblemsTheSnapshotSaysHowToStart() {
     let empty = snapshot([])
-    #expect(empty.emptyMessage == "No jobs yet. Add a job to have an agent run it on a schedule.")
+    #expect(empty.emptyMessage == "No jobs yet. Add a job to run an agent or a shell command on a schedule.")
     #expect(empty.rows.isEmpty)
 
     let unreadable = snapshot([], problems: ["jobs/a/job.json: It is not valid JSON."])

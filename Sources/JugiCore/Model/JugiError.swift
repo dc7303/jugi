@@ -7,6 +7,7 @@ public enum JugiError: Error, Equatable, Sendable, CustomStringConvertible {
     case invalidSetting(field: String, problem: String)
     case scheduleNeverFires(String)
     case emptyPrompt
+    case emptyCommand
     case missingPrompt(JobID)
     case jobExists(JobID)
     case jobNotFound(JobID)
@@ -22,7 +23,7 @@ public enum JugiError: Error, Equatable, Sendable, CustomStringConvertible {
         case .invalidJobID(let raw):
             "'\(raw)' is not a valid job id. Use lowercase letters, digits, and hyphens, start with a letter or digit, and keep it to 63 characters, such as daily-report."
         case .unknownAgent(let raw):
-            "'\(raw)' is not a known agent. Use \(Agent.allCases.map(\.rawValue).joined(separator: " or "))."
+            "'\(raw)' is not a known agent. Use \(Agent.agents.map(\.rawValue).joined(separator: " or "))."
         case .invalidTimeOfDay(let raw):
             "'\(raw)' is not a time of day. Use HH:MM on a 24-hour clock, such as 09:30."
         case .invalidSetting(_, let problem):
@@ -31,6 +32,8 @@ public enum JugiError: Error, Equatable, Sendable, CustomStringConvertible {
             "The schedule '\(expression)' never fires. Check the day-of-month and month fields."
         case .emptyPrompt:
             "The prompt is empty. Give the job a prompt."
+        case .emptyCommand:
+            "The command is empty. Give the job a command."
         case .missingPrompt(let id):
             "The job \(id) has no prompt.md. Give it a prompt with jugi edit \(id) --prompt <text>."
         case .jobExists(let id):

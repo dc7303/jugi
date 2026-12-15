@@ -192,6 +192,8 @@ private let saveErrorCases: [SaveErrorCase] = [
     SaveErrorCase(name: "a time that is not a time of day", change: { form, _ in form.time = "9am" }, field: .schedule),
     SaveErrorCase(name: "a schedule that never fires", change: { form, _ in form.repeats = .custom; form.cron = "0 0 30 2 *" }, field: .schedule),
     SaveErrorCase(name: "an empty prompt", change: { form, _ in form.prompt = " \n" }, field: .prompt),
+    SaveErrorCase(name: "an empty command", change: { form, _ in form.agent = .command; form.command = " \n" }, field: .command,
+                  message: "The command is empty. Give the job a command."),
     SaveErrorCase(name: "an environment line without =", change: { form, _ in form.env = "A=1\nGH_CONFIG_DIR" }, field: .env),
     SaveErrorCase(name: "an environment name the store refuses", change: { form, _ in form.env = "1PASSWORD=x" }, field: .env),
     SaveErrorCase(name: "a time limit of 0", change: { form, _ in form.timeoutMinutes = "0" }, field: .timeoutMinutes,
@@ -379,7 +381,7 @@ func aScheduleProblemIsSaidOnceByThePreviewAndNotAgainBySave(repeats: JobForm.Re
         try form.save(to: Store(home: URL(filePath: "/nonexistent")), now: now, calendar: utcCalendar)
     }
     #expect(error?.field == .cwd)
-    #expect(error?.message == "Choose the folder the agent works in.")
+    #expect(error?.message == "Choose the folder the job runs in.")
 }
 
 @Test func aLeadingTildeInTheWorkingFolderIsTheHomeFolder() {
@@ -519,7 +521,6 @@ func theIDFromAName(name: String, id: String) {
 @Test func effortAndPermissionOfferTheDefaultAndWhatTheAgentKnowsAndKeepTheJobsOwnValue() throws {
     let adapter = try #require(Agent.claude.adapter)
     var form = JobForm()
-    #expect(form.agentNote == nil)
     #expect(form.effortChoices == [""] + adapter.knownEfforts)
     #expect(form.permissionChoices == [""] + adapter.knownPermissions)
     form.effort = "turbo"
@@ -528,13 +529,67 @@ func theIDFromAName(name: String, id: String) {
     #expect(form.permissionChoices == [""] + adapter.knownPermissions + ["yolo"])
 }
 
-@Test(.enabled(if: Agent.allCases.contains { $0.adapter == nil }))
-func anAgentThatJugiCannotRunYetSaysSoAndOffersOnlyTheDefault() throws {
-    let agent = try #require(Agent.allCases.first { $0.adapter == nil })
-    var form = JobForm()
-    form.agent = agent
-    #expect(form.agentNote == "jugi cannot run \(agent.rawValue) jobs yet.")
-    #expect(form.effortChoices == [""])
-    form.effort = "low"
-    #expect(form.effortChoices == ["", "low"])
+private func commandSettings(cwd: String) -> JobSettings {
+    var settings = JobSettings(name: "Cost report", schedule: .daily(at: try! TimeOfDay(parsing: "07:00")), cwd: cwd)
+    settings.agent = .command
+    settings.env = ["AWS_PROFILE": "reports"]
+    settings.precheck = "aws sts get-caller-identity"
+    return settings
+}
+
+@Test func aNewFormOffersTheAgentsAndTheCommandAndAnEditOffersOnlyTheKindOfItsJob() {
+    #expect(JobForm().agentChoices == [.claude, .codex, .command])
+    #expect(JobForm(job: job(everySetting(cwd: "/work")), prompt: "Summarize.").agentChoices == [.claude, .codex])
+    #expect(JobForm(job: job(commandSettings(cwd: "/work")), prompt: "./report.sh").agentChoices == [.command])
+}
+
+@Test func aCommandJobFillsTheCommandAndLeavesThePromptEmpty() {
+    let form = JobForm(job: job(commandSettings(cwd: "/work")), prompt: "./report.sh --post\n")
+    #expect(form.agent == .command)
+    #expect(!form.runsAgent)
+    #expect(form.command == "./report.sh --post\n")
+    #expect(form.prompt == "")
+    #expect(form.precheck == "aws sts get-caller-identity")
+    #expect(form.env == "AWS_PROFILE=reports")
+    #expect([form.model, form.effort, form.permission, form.extraArgs] == ["", "", "", ""])
+}
+
+@Test func savingANewCommandJobWritesItsCommandAndNoSettingOfAnAgent() throws {
+    try withTemporaryFolder { folder in
+        let store = Store(home: folder.appending(component: "home", directoryHint: .isDirectory))
+        var form = JobForm()
+        form.name = "Cost report"
+        form.time = "07:00"
+        form.cwd = folder.path
+        // Typed while an agent was chosen, and hidden once the command was.
+        form.model = "haiku"
+        form.effort = "low"
+        form.permission = "plan"
+        form.extraArgs = "--verbose"
+        form.prompt = "Summarize yesterday."
+        form.agent = .command
+        #expect(!form.runsAgent)
+        form.command = "./report.sh --post\n"
+        form.precheck = "aws sts get-caller-identity"
+        form.env = "AWS_PROFILE=reports"
+
+        let saved = try form.save(to: store, now: now, calendar: utcCalendar)
+        #expect(saved.id == (try JobID("cost-report")))
+        #expect(try store.loadJob(saved.id).settings == commandSettings(cwd: folder.path))
+        #expect(try store.loadPrompt(saved.id) == "./report.sh --post\n")
+    }
+}
+
+@Test func savingAnEditOfACommandJobReplacesItsCommandAndKeepsTheRest() throws {
+    try withTemporaryFolder { folder in
+        let store = Store(home: folder.appending(component: "home", directoryHint: .isDirectory))
+        let id = try JobID("cost-report")
+        let added = try store.addJob(id, settings: commandSettings(cwd: folder.path), prompt: "./report.sh", now: now, calendar: utcCalendar)
+        var form = JobForm(job: added, prompt: "./report.sh")
+        form.command = "./report.sh --post"
+
+        _ = try form.save(to: store, now: now.addingTimeInterval(60), calendar: utcCalendar)
+        #expect(try store.loadJob(id) == added)
+        #expect(try store.loadPrompt(id) == "./report.sh --post")
+    }
 }

@@ -214,7 +214,8 @@ public struct RunStatistics: Equatable, Sendable {
         public var id: RunID
         /// nil when the folder has no run.json, as a claim whose run never started has none, or when it cannot be read.
         public var run: Run?
-        /// Whether the folder holds command.json, which jugi writes just before it starts the agent, or its mark.
+        /// Whether the folder holds command.json, which jugi writes just before it starts the agent or the command, or
+        /// its mark.
         public var agentStarted: Bool
         /// The disk that the folder takes, as du counts it.
         public var bytes: Int
@@ -276,7 +277,8 @@ public struct RunStatistics: Equatable, Sendable {
     /// The total tokens of each run that reported them.
     public var tokens: Spread<Int>?
     public var tokenTotal: TokenUsage?
-    /// The runs whose agent started and that recorded no tokens, but for the run that is going.
+    /// The runs whose agent started and that recorded no tokens, but for the run that is going. A command job's runs
+    /// have no agent to report tokens, so they never count.
     public var unreportedTokens: Int
     public var cost: Spread<Double>?
     public var costTotal: Double?
@@ -308,7 +310,7 @@ public struct RunStatistics: Equatable, Sendable {
             }
             if let costUSD = run.costUSD { cost.append((run.id, costUSD)) }
             guard folder.agentStarted else { continue }
-            if run.tokens == nil && run.id != going { unreportedTokens += 1 }
+            if run.tokens == nil && run.id != going && run.agent != .command { unreportedTokens += 1 }
             guard let endedAt = run.endedAt else { continue }
             seconds.append((run.id, max(0, Int(endedAt.timeIntervalSince(run.startedAt)))))
         }

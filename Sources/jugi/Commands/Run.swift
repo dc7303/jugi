@@ -41,7 +41,9 @@ struct RunJob: ParsableCommand {
             callerEnvironment: ProcessInfo.processInfo.environment, now: Date.init, stopsOnSignals: !dryRun
         )
         do {
-            let code = dryRun ? try printDryRun(runner.dryRun(id, trigger: trigger), id, context) : try printRun(runner, id, trigger, context)
+            let code = dryRun
+                ? try printDryRun(runner.dryRun(id, trigger: trigger), of: context.store.loadJob(id), context)
+                : try printRun(runner, id, trigger, context)
             if code != 0 { throw ExitCode(code) }
         } catch JugiError.jobNotFound(let id) {
             printError(JugiError.jobNotFound(id).description)
@@ -53,7 +55,8 @@ struct RunJob: ParsableCommand {
         let report = try runner.run(id, trigger: trigger) { run in
             guard !json else { return }
             let settings = [run.model.map { "model \($0)" }, run.effort.map { "effort \($0)" }].compactMap { $0 }
-            print("Running \(id) with \(run.agent.rawValue)\(settings.isEmpty ? "" : " (\(settings.joined(separator: ", ")))") as run \(run.id).")
+            let program = run.agent == .command ? "/bin/sh" : run.agent.rawValue
+            print("Running \(id) with \(program)\(settings.isEmpty ? "" : " (\(settings.joined(separator: ", ")))") as run \(run.id).")
             // Standard output to a pipe or a file is buffered until the run ends.
             fflush(nil)
         }
@@ -68,13 +71,14 @@ struct RunJob: ParsableCommand {
         }
     }
 
-    private func printDryRun(_ report: DryRunReport, _ id: JobID, _ context: Context) -> Int32 {
+    private func printDryRun(_ report: DryRunReport, of job: Job, _ context: Context) -> Int32 {
+        let runsCommand = job.settings.agent == .command
         switch report {
         case .notStarted(let reason):
-            printError(notStartedText(reason, id))
+            printError(notStartedText(reason, job.id))
             return RunExitCode.nothingRan.rawValue
         case .wouldEnd(let outcome):
-            printError("The run would end before the agent starts: \(fullTextAndFix(outcome))")
+            printError("The run would end before the \(runsCommand ? "command" : "agent") starts: \(fullTextAndFix(outcome))")
             return RunExitCode(outcome).rawValue
         case .wouldStart(let command):
             if json {
@@ -84,7 +88,8 @@ struct RunJob: ParsableCommand {
             print("Would run in \(command.cwd):")
             print(shellCommand([command.executable] + command.arguments))
             let jobEnv = command.jobEnvNames.isEmpty ? "" : ", with the job's \(command.jobEnvNames.joined(separator: ", ")) on top"
-            print("The prompt goes on standard input. The environment comes from \(command.shell)\(jobEnv).")
+            let input = runsCommand ? "Nothing goes on standard input." : "The prompt goes on standard input."
+            print("\(input) The environment comes from \(command.shell)\(jobEnv).")
             return 0
         }
     }
@@ -102,6 +107,8 @@ struct RunJob: ParsableCommand {
             return "\(blockText(block).capitalizedFirst): \(detailAndFix(block, then: "run jugi run \(job)"))"
         case Runner.interrupted:
             return "Interrupted after \(took). Start it again with jugi run \(job)."
+        case .failed(_, let message) where agentStarted && run.agent == .command:
+            return "\(shortText(outcome).capitalizedFirst) in \(took): \(sentence(message)) See what it printed with jugi logs \(job) \(run.id)."
         case .failed(_, let message) where agentStarted:
             return "\(shortText(outcome).capitalizedFirst) in \(took): \(sentence(message)) See its error output with jugi logs \(job) \(run.id) --stderr."
         case .failed(_, let message):

@@ -348,6 +348,30 @@ func doctorGivesTheFixForAJobsFolderThatCannotBeListed(jobsFolder: String) throw
     }
 }
 
+/// A command job has no agent login, so the real dry run of one passes while the agent is logged out.
+@Test func aCommandJobPassesTheDoctorWhileTheAgentIsLoggedOut() throws {
+    try withTemporaryFolder { folder in
+        let fixture = try RunFixture(in: folder, login: Fake.loggedOut)
+        let command = try JobID("cost-report")
+        var settings = JobSettings(schedule: .hourly, cwd: fixture.work.path)
+        settings.agent = .command
+        _ = try fixture.store.addJob(command, settings: settings, prompt: "./report.sh", now: RunFixture.addedAt, calendar: utcCalendar)
+        let runner = try fixture.runner()
+        let machine = try SchedulerMachine(folder.appending(component: "machine"))
+        let control = SchedulerControl(store: fixture.store, userHome: machine.userHome, launchctl: machine.launchd, clock: { RunFixture.clock }, sleep: { _ in })
+        let report = Doctor(control: control, calendar: utcCalendar) { try runner.dryRun($0, trigger: .manual) }.run()
+
+        let shell = "\(fixture.shell.path) -l -i"
+        let record = CommandRecord(executable: "/bin/sh", arguments: ["-c", "./report.sh"], cwd: fixture.work.path, jobEnvNames: [], shell: shell)
+        #expect(report.agents.first { $0.agent == .command } == AgentCheck(agent: .command, jobs: [command], finding: .wouldStart(record)))
+        guard case .wouldEnd(.blocked)? = report.agents.first(where: { $0.agent == .claude })?.finding else {
+            Issue.record("expected the claude job's dry run to be blocked, got \(report.agents)")
+            return
+        }
+        #expect(report.environment == .read(modes: [shell]))
+    }
+}
+
 @Test func aDoctorReportPrintsAsJSONWithEveryKeyAlwaysPresent() throws {
     let report = DoctorReport(
         scheduler: SchedulerCheck(

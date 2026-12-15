@@ -238,11 +238,11 @@ private struct Home {
     }
 }
 
-/// Writes every file that a Codex run with a precheck leaves next to `run.json`, and the leftover of a write to
-/// `run.json` that stopped.
+/// Writes every file that a Codex run with a precheck leaves next to `run.json`, the output of a command job's run,
+/// and the leftover of a write to `run.json` that stopped.
 private func addLogs(of run: Run, to home: Home) throws -> URL {
     let folder = home.store.runFolder(run.id, of: jobID)
-    for name in ["command.json", "events.jsonl", "stderr.log", "precheck.log", "report-schema.json"] {
+    for name in ["command.json", "events.jsonl", "stderr.log", "precheck.log", "output.log", "report-schema.json"] {
         try write("\(name) of \(run.id)\n", to: folder.appending(component: name))
     }
     try write("left over", to: Files.temporaryName(for: folder.appending(component: "run.json")))
@@ -270,7 +270,7 @@ private func size(of file: URL) throws -> Int {
         try home.store.deleteLogs(of: run.id, of: jobID)
 
         let left = try names(in: runFolder)
-        #expect(left == ["command.json.deleted", "events.jsonl.deleted", "logs.deleted", "precheck.log.deleted", "run.json", "stderr.log.deleted"])
+        #expect(left == ["command.json.deleted", "events.jsonl.deleted", "logs.deleted", "output.log.deleted", "precheck.log.deleted", "run.json", "stderr.log.deleted"])
         for name in left where name != "run.json" { #expect(try size(of: runFolder.appending(component: name)) == 0) }
         #expect(try Data(contentsOf: runFolder.appending(component: "run.json")) == record)
         for file in RunFile.allCases { #expect(home.store.logWasDeleted(file, in: run.id, of: jobID)) }
@@ -315,7 +315,7 @@ private func size(of file: URL) throws -> Int {
 
         try home.store.deleteLogs(of: run.id, of: jobID)
         #expect(home.store.logWasDeleted(.events, in: run.id, of: jobID))
-        #expect(try names(in: runFolder).count == 6)
+        #expect(try names(in: runFolder).count == 7)
     }
 }
 

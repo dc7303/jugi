@@ -8,9 +8,10 @@ struct DoctorCommand: ParsableCommand {
         abstract: "Check that due jobs start by themselves, and say what fixes each check that fails.",
         discussion: """
             The checks: the launchd entry, the environment that runs read from your login shell, each agent as the \
-            enabled jobs use it, and each job that needs attention. Jobs that share an agent and an env get one dry \
-            run, which starts your login shell and the agent's login check, so the doctor takes a few seconds. \
-            Exits with 1 when any check fails.
+            enabled jobs use it, the enabled command jobs, and each job that needs attention. Jobs that share an agent \
+            and an env get one dry run, which starts your login shell and the agent's login check, so the doctor takes \
+            a few seconds. Command jobs that share an env get one dry run too, which starts only your login shell, as \
+            a command has no login to check. Exits with 1 when any check fails.
             """
     )
 
@@ -52,6 +53,8 @@ struct DoctorCommand: ParsableCommand {
         for agent in report.agents {
             let jobs = agent.jobs.map(\.rawValue).joined(separator: ", ")
             switch agent.finding {
+            case .wouldStart(let command) where agent.agent == .command:
+                rows.append(["ok", agent.agent.rawValue, "\(jobs): would start \(command.executable). A command job has no login to check."])
             case .wouldStart(let command):
                 rows.append(["ok", agent.agent.rawValue, "\(jobs): would start \(command.executable), whose login check does not say it is logged out."])
             case .wouldEnd(let outcome):

@@ -21,11 +21,11 @@ private struct Home {
     }
 
     @discardableResult
-    func run(_ job: JobID, at minute: Int, _ outcome: Outcome, session: String? = nil) throws -> RunID {
+    func run(_ job: JobID, at minute: Int, _ outcome: Outcome, session: String? = nil, agent: Agent = .claude) throws -> RunID {
         let start = addedAt.addingTimeInterval(Double(minute) * 60)
         let id = RunID.manual(startedAt: start)
         #expect(try store.claimRun(id, of: job) == .claimed)
-        try store.saveRun(record(id, of: job, startedAt: start, outcome, session: session))
+        try store.saveRun(record(id, of: job, startedAt: start, outcome, session: session, agent: agent))
         return id
     }
 
@@ -35,10 +35,12 @@ private struct Home {
         try write(run.json.serialized(expandedLevels: 1) + "\n", to: store.runFolder(id, of: job).appending(component: "run.json"))
     }
 
-    private func record(_ id: RunID, of job: JobID, startedAt start: Date, _ outcome: Outcome, session: String? = nil) -> Run {
+    private func record(
+        _ id: RunID, of job: JobID, startedAt start: Date, _ outcome: Outcome, session: String? = nil, agent: Agent = .claude
+    ) -> Run {
         Run(
             id: id, jobID: job, trigger: .manual, startedAt: start, ending: .init(at: start.addingTimeInterval(60), outcome: outcome),
-            agent: .claude, sessionID: session
+            agent: agent, sessionID: session
         )
     }
 
@@ -483,6 +485,28 @@ func aLastLineThatTheEndThatIsReadCutsInsideAnEscapeSequenceIsShownOnce(_ sequen
         let id = try home.add("daily-report", name: "Daily report")
         try home.run(id, at: 10, .failed(exitCode: 1, message: "crashed"))
         #expect(home.state().entries.first?.newestRunWithSession == nil)
+    }
+}
+
+@Test func aCommandJobsFailedRunShowsWhatWentWrongAndItsFolderAndNoConversation() throws {
+    try withTemporaryFolder { folder in
+        let home = Home(folder: folder)
+        let id = try JobID("cost-report")
+        var settings = JobSettings(name: "Cost report", schedule: .daily(at: try TimeOfDay(parsing: "10:00")), cwd: folder.path)
+        settings.agent = .command
+        _ = try home.store.addJob(id, settings: settings, prompt: "./report.sh", now: addedAt, calendar: utcCalendar)
+        let failed = try home.run(id, at: 10, .failed(exitCode: 3, message: "Reading the costs. / aws: the SSO session has expired"), agent: .command)
+
+        let state = home.state()
+        #expect(state.entries.first?.newestRunWithSession == nil)
+        let row = try #require(makeSnapshot(state, now: now, calendar: utcCalendar, open: [id]).rows.first)
+        #expect(row.line.hasSuffix("Last run failed (exit code 3)"))
+        let box = try #require(row.lastRun)
+        #expect(box.text.headline == "Failed with exit code 3")
+        #expect(box.text.explanation == "Reading the costs. / aws: the SSO session has expired")
+        #expect(box.text.run == failed)
+        #expect(box.offersFolder && !box.offersConversation)
+        #expect(row.actions == [.runNow, .pause, .edit, .showRunFolder, .hideWhatWentWrong, .delete])
     }
 }
 

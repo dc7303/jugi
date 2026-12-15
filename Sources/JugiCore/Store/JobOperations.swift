@@ -9,7 +9,7 @@ extension Store {
         if settings.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { settings.name = id.rawValue }
         let job = try Job(id: id, enabled: true, armedAt: now.wholeSeconds, settings: checked(settings, now: now, calendar: calendar))
         try checkWorkingFolder(job.settings.cwd)
-        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw JugiError.emptyPrompt }
+        try checkPrompt(prompt, of: job.settings)
         // The folder is filled under a temporary name and renamed into place, so a job appears whole or not at
         // all, and of two adds of one id the one that loses the rename changes nothing.
         try Files.makeFolders(jobsFolder)
@@ -38,16 +38,23 @@ extension Store {
     }
 
     /// Changes the settings `change` touches. A schedule that fires at different times moves `armedAt` to now,
-    /// so fire times and runs of the old schedule stop counting. A nil `prompt` keeps the prompt.
+    /// so fire times and runs of the old schedule stop counting. A nil `prompt` keeps the prompt, which is the command
+    /// of a command job. A job keeps its kind, so the prompt of an agent never runs as a shell command.
     public func editJob(
         _ id: JobID, prompt: String? = nil, now: Date, calendar: Calendar, change: (inout JobSettings) throws -> Void
     ) throws -> Job {
         var job = try loadJob(id)
         var settings = job.settings
         try change(&settings)
+        if (settings.agent == .command) != (job.settings.agent == .command) {
+            throw JugiError.invalidSetting(
+                field: "agent",
+                problem: "\(id) runs \(kind(of: job.settings)), and a job keeps its kind. To run \(kind(of: settings)), remove it with jugi rm \(id) and add it again."
+            )
+        }
         settings = try checked(settings, now: now, calendar: calendar)
         if settings.cwd != job.settings.cwd { try checkWorkingFolder(settings.cwd) }
-        if let prompt, prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { throw JugiError.emptyPrompt }
+        if let prompt { try checkPrompt(prompt, of: settings) }
         if !settings.schedule.firesAtTheSameTimes(as: job.settings.schedule) { job.armedAt = now.wholeSeconds }
         job.settings = settings
         if let prompt { try savePrompt(prompt, of: id) }
@@ -227,8 +234,17 @@ extension Store {
             throw JugiError.invalidSetting(field: "cwd", problem: "The working folder \(path) does not exist. Create it, or choose another folder.")
         }
         guard isFolder.boolValue else {
-            throw JugiError.invalidSetting(field: "cwd", problem: "\(path) is a file, not a folder. Choose the folder the agent works in.")
+            throw JugiError.invalidSetting(field: "cwd", problem: "\(path) is a file, not a folder. Choose the folder the job runs in.")
         }
+    }
+
+    private func checkPrompt(_ prompt: String, of settings: JobSettings) throws {
+        guard prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        throw settings.agent == .command ? JugiError.emptyCommand : JugiError.emptyPrompt
+    }
+
+    private func kind(of settings: JobSettings) -> String {
+        settings.agent == .command ? "a command" : settings.agent.rawValue
     }
 }
 

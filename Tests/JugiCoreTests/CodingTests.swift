@@ -71,6 +71,32 @@ private func decode<T: Decodable>(_ type: T.Type, _ text: String) throws -> T {
     #expect(try decode(Job.self, three).settings.logDays == 3)
 }
 
+@Test func aCommandJobsFileAndRunRecordReadAndWriteBackByteForByte() throws {
+    let commandJob = documentedJob.replacingOccurrences(of: #""agent": "claude""#, with: #""agent": "command""#)
+    let job = try decode(Job.self, commandJob)
+    #expect(job.settings.agent == .command)
+    #expect(job.json.serialized(expandedLevels: 1) == commandJob)
+
+    let run = Run(
+        id: .manual(startedAt: utc("2026-12-08T01:00:00Z")), jobID: job.id, trigger: .manual, startedAt: utc("2026-12-08T01:00:00Z"),
+        ending: Run.Ending(at: utc("2026-12-08T01:00:09Z"), outcome: .failed(exitCode: 2, message: "aws: the SSO session has expired")),
+        agent: .command
+    )
+    let text = run.json.serialized(expandedLevels: 1)
+    #expect(text.contains(#""agent": "command","#) && text.contains(#""model": null,"#) && text.contains(#""costUSD": null,"#))
+    #expect(try decode(Run.self, text) == run)
+}
+
+/// A command job's file that names a model, as a hand edit could, is refused as `jugi add` refuses it.
+@Test func aCommandJobsFileWithAModelIsRefused() {
+    let text = documentedJob
+        .replacingOccurrences(of: #""agent": "claude""#, with: #""agent": "command""#)
+        .replacingOccurrences(of: #""model": null"#, with: #""model": "haiku""#)
+    #expect(throws: JugiError.invalidSetting(field: "model", problem: "A command job runs no agent, so it takes no model.")) {
+        try decode(Job.self, text)
+    }
+}
+
 @Test func theDocumentedRunFileReadsAndWritesBackByteForByte() throws {
     let run = try decode(Run.self, documentedRun)
     #expect(run.trigger == .scheduled(for: utc("2026-12-08T01:00:00Z")))

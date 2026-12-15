@@ -1,13 +1,18 @@
 import Foundation
 
+/// What a job runs. A command job runs no agent: its prompt.md holds a shell command, which `/bin/sh -c` runs.
 public enum Agent: String, CaseIterable, Sendable {
     case claude
     case codex
+    case command
 
     public init(parsing raw: String) throws {
         guard let agent = Agent(rawValue: raw) else { throw JugiError.unknownAgent(raw) }
         self = agent
     }
+
+    /// The cases that run an agent, which `--agent` takes. `--command` makes a command job.
+    public static let agents = allCases.filter { $0 != .command }
 }
 
 /// The fields a person chooses. `Job` adds the state that commands move: `enabled` and `armedAt`.
@@ -58,6 +63,17 @@ public struct JobSettings: Equatable, Sendable {
         settings.effort = effort.trimmedNonEmpty
         settings.permission = permission.trimmedNonEmpty
         settings.precheck = precheck.nonEmpty
+        if agent == .command {
+            let agentOnly = [
+                ("model", "model", settings.model != nil),
+                ("effort", "effort", settings.effort != nil),
+                ("permission", "permission mode", settings.permission != nil),
+                ("extraArgs", "extra arguments", !extraArgs.isEmpty),
+            ]
+            for (field, words, isSet) in agentOnly where isSet {
+                throw JugiError.invalidSetting(field: field, problem: "A command job runs no agent, so it takes no \(words).")
+            }
+        }
         guard cwd.hasPrefix("/") else {
             throw JugiError.invalidSetting(field: "cwd", problem: "The working folder '\(cwd)' is not an absolute path.")
         }

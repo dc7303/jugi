@@ -7,7 +7,8 @@ struct Add: ParsableCommand {
         abstract: "Add a job.",
         discussion: """
             Give a schedule with one of --cron, --daily, --weekdays, or --hourly, and a prompt with \
-            --prompt, --prompt-file, or standard input.
+            --prompt, --prompt-file, or standard input. To run a shell command instead of an agent, give it with \
+            --command.
             """
     )
 
@@ -22,7 +23,8 @@ struct Add: ParsableCommand {
         guard let schedule = try options.schedule() else {
             throw CommandError("Give a schedule with one of --cron, --daily, --weekdays, or --hourly.")
         }
-        let prompt = try options.promptText() ?? promptFromStandardInput()
+        try options.checkCommandJob()
+        let prompt = try options.command ?? options.promptText() ?? promptFromStandardInput()
         var settings = JobSettings(schedule: schedule, cwd: context.currentDirectory.path)
         try options.apply(to: &settings, currentDirectory: context.currentDirectory)
         let job = try context.store.addJob(id, settings: settings, prompt: prompt, now: context.now, calendar: context.calendar)
@@ -32,7 +34,7 @@ struct Add: ParsableCommand {
 
     private func promptFromStandardInput() throws -> String {
         guard isatty(STDIN_FILENO) == 0 else {
-            throw CommandError("Give a prompt with --prompt, --prompt-file, or standard input.")
+            throw CommandError("Give a prompt with --prompt, --prompt-file, or standard input, or a shell command with --command.")
         }
         return readStandardInput()
     }

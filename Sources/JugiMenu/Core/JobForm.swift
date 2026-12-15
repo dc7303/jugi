@@ -45,6 +45,8 @@ public struct JobForm: Equatable, Sendable {
     public var cron: String
     public var cwd: String
     public var prompt: String
+    /// The shell command of a command job, in place of the prompt.
+    public var command: String
     public var precheck: String
     public var timeoutMinutes: String
     public var catchUpMinutes: String
@@ -78,6 +80,7 @@ public struct JobForm: Equatable, Sendable {
         cron = defaults.schedule.expression
         cwd = ""
         prompt = ""
+        command = ""
         precheck = ""
         timeoutMinutes = String(defaults.timeoutMinutes)
         catchUpMinutes = String(defaults.catchUpMinutes)
@@ -89,6 +92,7 @@ public struct JobForm: Equatable, Sendable {
         kept = Kept()
     }
 
+    /// `prompt` is what the job's prompt.md holds, which is the command of a command job.
     public init(job: Job, prompt: String) {
         let settings = job.settings
         editing = job.id
@@ -101,7 +105,8 @@ public struct JobForm: Equatable, Sendable {
         (repeats, time) = Self.preset(of: settings.schedule)
         cron = settings.schedule.expression
         cwd = settings.cwd
-        self.prompt = prompt
+        self.prompt = settings.agent == .command ? "" : prompt
+        command = settings.agent == .command ? prompt : ""
         precheck = settings.precheck ?? ""
         timeoutMinutes = String(settings.timeoutMinutes)
         catchUpMinutes = String(settings.catchUpMinutes)
@@ -137,9 +142,14 @@ public struct JobForm: Equatable, Sendable {
 
     public var permissionChoices: [String] { choices(agent.adapter?.knownPermissions ?? [], keeping: permission) }
 
-    public var agentNote: String? {
-        agent.adapter == nil ? "jugi cannot run \(agent.rawValue) jobs yet." : nil
+    /// A job keeps its kind, so the form for a job offers only the agents, or only the command.
+    public var agentChoices: [Agent] {
+        guard let opened else { return Agent.allCases }
+        return opened.job.settings.agent == .command ? [.command] : Agent.agents
     }
+
+    /// The model, the effort, the permission mode, and the extra arguments count only for an agent.
+    public var runsAgent: Bool { agent != .command }
 
     public enum Preview: Equatable, Sendable {
         case nextRun(String)
@@ -162,11 +172,11 @@ public struct JobForm: Equatable, Sendable {
     public func save(to store: Store, now: Date, calendar: Calendar) throws(FormError) -> Job {
         do {
             switch try plan(in: store) {
-            case .add(let id, let settings):
-                return try store.addJob(id, settings: settings, prompt: prompt, now: now, calendar: calendar)
-            case .edit(let job, let changes, let prompt):
-                guard !changes.isEmpty || prompt != nil else { return job }
-                return try store.editJob(job.id, prompt: prompt, now: now, calendar: calendar) { settings in
+            case .add(let id, let settings, let text):
+                return try store.addJob(id, settings: settings, prompt: text, now: now, calendar: calendar)
+            case .edit(let job, let changes, let text):
+                guard !changes.isEmpty || text != nil else { return job }
+                return try store.editJob(job.id, prompt: text, now: now, calendar: calendar) { settings in
                     for change in changes { change(&settings) }
                 }
             }
@@ -181,28 +191,33 @@ public struct JobForm: Equatable, Sendable {
         _ = try plan(in: store)
     }
 
+    /// `text` is what prompt.md gets: the prompt, or the command of a command job.
     private enum Plan {
-        case add(JobID, JobSettings)
-        case edit(Job, [(inout JobSettings) -> Void], prompt: String?)
+        case add(JobID, JobSettings, text: String)
+        case edit(Job, [(inout JobSettings) -> Void], text: String?)
     }
 
+    /// The fields of an agent that the form hides for a command job count only for an agent job, also when typed before
+    /// the person chose the command.
     private func plan(in store: Store) throws(FormError) -> Plan {
         guard let opened else {
             let name = try nonBlankName()
             let id = try newID(in: store)
             var settings = JobSettings(name: name, schedule: try schedule(repeats), cwd: try folder())
             settings.agent = agent
-            settings.model = model
-            settings.effort = effort
+            if runsAgent {
+                settings.model = model
+                settings.effort = effort
+                settings.permission = permission
+                settings.extraArgs = arguments()
+            }
             settings.precheck = precheck
             settings.timeoutMinutes = try wholeNumber(timeoutMinutes, .timeoutMinutes, "Time limit", unit: "minute")
             settings.catchUpMinutes = try wholeNumber(catchUpMinutes, .catchUpMinutes, "Catch-up window", unit: "minute")
             settings.historyDays = try wholeNumber(historyDays, .historyDays, "Keep history", unit: "day")
             settings.logDays = try wholeNumber(logDays, .logDays, "Keep logs", unit: "day")
-            settings.permission = permission
             settings.env = try variables()
-            settings.extraArgs = arguments()
-            return .add(id, settings)
+            return .add(id, settings, text: runsAgent ? prompt : command)
         }
         // A field keeps the job's value exactly unless the person changed it, because the form shows some values in a
         // way that reads back differently, such as 0 9 * * 1,2,3,4,5 as weekdays at 09:00.
@@ -213,8 +228,8 @@ public struct JobForm: Equatable, Sendable {
         }
         if name != shown.name { change(\.name, try nonBlankName()) }
         if agent != shown.agent { change(\.agent, agent) }
-        if model != shown.model { change(\.model, model) }
-        if effort != shown.effort { change(\.effort, effort) }
+        if runsAgent, model != shown.model { change(\.model, model) }
+        if runsAgent, effort != shown.effort { change(\.effort, effort) }
         if chosenSchedule != shown.chosenSchedule { change(\.schedule, try schedule(repeats)) }
         if !kept.cwd, cwd != shown.cwd { change(\.cwd, try folder()) }
         if precheck != shown.precheck { change(\.precheck, precheck) }
@@ -228,18 +243,19 @@ public struct JobForm: Equatable, Sendable {
             change(\.historyDays, try wholeNumber(historyDays, .historyDays, "Keep history", unit: "day"))
         }
         if logDays != shown.logDays { change(\.logDays, try wholeNumber(logDays, .logDays, "Keep logs", unit: "day")) }
-        if permission != shown.permission { change(\.permission, permission) }
+        if runsAgent, permission != shown.permission { change(\.permission, permission) }
         if env != shown.env { change(\.env, try variables().merging(kept.variables) { typed, _ in typed }) }
-        if !kept.extraArgs, extraArgs != shown.extraArgs { change(\.extraArgs, arguments()) }
-        return .edit(opened.job, changes, prompt: prompt == shown.prompt ? nil : prompt)
+        if runsAgent, !kept.extraArgs, extraArgs != shown.extraArgs { change(\.extraArgs, arguments()) }
+        let (text, shownText) = runsAgent ? (prompt, shown.prompt) : (command, shown.command)
+        return .edit(opened.job, changes, text: text == shownText ? nil : text)
     }
 
     /// The fields as the form shows them, to tell at a save which ones the person changed.
     private var fields: Fields {
         Fields(
             name: name, agent: agent, model: model, effort: effort, chosenSchedule: chosenSchedule, cwd: cwd, prompt: prompt,
-            precheck: precheck, timeoutMinutes: timeoutMinutes, catchUpMinutes: catchUpMinutes, historyDays: historyDays,
-            logDays: logDays, permission: permission, env: env, extraArgs: extraArgs
+            command: command, precheck: precheck, timeoutMinutes: timeoutMinutes, catchUpMinutes: catchUpMinutes,
+            historyDays: historyDays, logDays: logDays, permission: permission, env: env, extraArgs: extraArgs
         )
     }
 
@@ -272,7 +288,7 @@ public struct JobForm: Equatable, Sendable {
 
     private func folder() throws(FormError) -> String {
         let folder = cwd.trimmingCharacters(in: .newlines)
-        guard !folder.allSatisfy(\.isWhitespace) else { throw FormError(.cwd, "Choose the folder the agent works in.") }
+        guard !folder.allSatisfy(\.isWhitespace) else { throw FormError(.cwd, "Choose the folder the job runs in.") }
         // The app has no current folder that a person chose, so a relative path stays relative, and saving refuses it.
         return JobSettings.workingFolder(folder, relativeTo: nil)
     }
@@ -383,6 +399,7 @@ public struct JobForm: Equatable, Sendable {
         let chosenSchedule: String
         let cwd: String
         let prompt: String
+        let command: String
         let precheck: String
         let timeoutMinutes: String
         let catchUpMinutes: String
@@ -401,6 +418,7 @@ public struct FormError: Error, Equatable, Sendable {
         case schedule
         case cwd
         case prompt
+        case command
         case timeoutMinutes
         case catchUpMinutes
         case historyDays
@@ -438,6 +456,8 @@ public struct FormError: Error, Equatable, Sendable {
                 self.init(.schedule, error.description)
             case .emptyPrompt:
                 self.init(.prompt, error.description)
+            case .emptyCommand:
+                self.init(.command, error.description)
             case .invalidJobID(let id):
                 self.init(
                     .id,

@@ -21,12 +21,15 @@ struct Open: ParsableCommand {
         let store = Context.current().store
         let id = try JobID(id)
         let job = try store.loadJob(id)
+        guard job.settings.agent != .command else {
+            throw CommandError("\(id) runs a command, which has no conversation to continue. See what it printed with jugi logs \(id).")
+        }
         let (runID, record) = try chosenRun(store, of: id, named: runName)
         guard let record, let sessionID = record.sessionID else {
             throw CommandError("Run \(runID) of \(id) has no session id, because its agent did not start or reported none. Choose another run with jugi runs \(id).")
         }
         guard let adapter = record.agent.adapter else {
-            throw CommandError("jugi cannot reopen a \(record.agent.rawValue) session yet.")
+            throw CommandError("Run \(runID) of \(id) ran a command, which has no conversation to continue.")
         }
         let reopening = Reopening(session: sessionID, of: adapter, for: job.settings, terminal: ProcessInfo.processInfo.environment)
         let cwd = reopening.workingFolder

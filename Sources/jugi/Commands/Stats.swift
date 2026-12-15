@@ -74,8 +74,8 @@ struct Stats: ParsableCommand {
             print("In all: \(counted(runs, "run")), \(tokenWords), \(cost.isEmpty ? "no cost reported" : costText(cost.reduce(0, +))), \(sizeText(disk)) on disk.")
         }
         print(windowSentence(of: entries.map(\.job)))
-        print("TYPICAL, TOKENS/RUN, and COST/RUN are the median run's. Times count the runs whose agent started and that ended,")
-        print("and TOKENS and COST count the runs whose agent reported them. Codex reports no cost.")
+        print("TYPICAL, TOKENS/RUN, and COST/RUN are the median run's. Times count the runs whose agent or command started and that")
+        print("ended, and TOKENS and COST count the runs whose agent reported them. Codex reports no cost, and a command reports neither.")
         if cut { print("A cell that ends in … is cut short. Run jugi stats <id> to read it in full.") }
     }
 
@@ -85,11 +85,13 @@ struct Stats: ParsableCommand {
         print("\(job.id): \(job.settings.name)")
         print(windowSentence(of: [job]))
         print()
+        let runsCommand = job.settings.agent == .command
+        let started = runsCommand ? "command" : "agent"
         var rows = [["Runs", statistics.runs == 0 ? "none" : "\(statistics.runs): \(outcomesText(statistics.outcomes))"]]
         if let seconds = statistics.seconds {
-            rows.append(["Time", "typical \(secondsText(seconds.typical)), longest \(secondsText(seconds.most)) in run \(seconds.mostRun), over the \(counted(seconds.runs, "run")) whose agent started and that ended"])
+            rows.append(["Time", "typical \(secondsText(seconds.typical)), longest \(secondsText(seconds.most)) in run \(seconds.mostRun), over the \(counted(seconds.runs, "run")) whose \(started) started and that ended"])
         } else {
-            rows.append(["Time", "none: no run whose agent started has ended"])
+            rows.append(["Time", "none: no run whose \(started) started has ended"])
         }
         rows.append(["Timeout", "\(job.settings.timeoutMinutes) minutes"])
         let unreported = statistics.unreportedTokens
@@ -99,6 +101,8 @@ struct Stats: ParsableCommand {
             rows.append(["Tokens per run", "typical \(tokenText(tokens.typical)), most \(tokenText(tokens.most)) in run \(tokens.mostRun)"])
             let reasoning = total.reasoning.map { " with \(tokenText($0)) reasoning" } ?? ""
             rows.append(["Token kinds", "input \(tokenText(total.input)), cache read \(tokenText(total.cacheRead)), cache write \(tokenText(total.cacheWrite)), output \(tokenText(total.output))\(reasoning)"])
+        } else if runsCommand {
+            rows.append(["Tokens", "none: a command reports no tokens"])
         } else {
             rows.append(["Tokens", unreported == 0 ? "none: no run reported them" : "none: \(counted(unreported, "run")) whose agent started reported none"])
         }
@@ -106,7 +110,12 @@ struct Stats: ParsableCommand {
             rows.append(["Cost", "\(costText(total)) in all, over \(counted(cost.runs, "run"))"])
             rows.append(["Cost per run", "typical \(costText(cost.typical)), most \(costText(cost.most)) in run \(cost.mostRun)"])
         } else {
-            rows.append(["Cost", job.settings.agent == .codex ? "none: Codex reports no cost" : "none: no run reported one"])
+            let none = switch job.settings.agent {
+            case .claude: "none: no run reported one"
+            case .codex: "none: Codex reports no cost"
+            case .command: "none: a command reports no cost"
+            }
+            rows.append(["Cost", none])
         }
         if let disk = statistics.disk {
             rows.append(["Disk", "\(sizeText(statistics.diskTotal)) in \(counted(disk.runs, "run folder"))"])

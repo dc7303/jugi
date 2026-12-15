@@ -1,8 +1,8 @@
 import Foundation
 
 public enum EnvironmentCheck: Equatable, Sendable {
-    /// `modes` says how the shell was started, such as `/bin/zsh -l -i`. It is empty when no dry run would start the
-    /// agent.
+    /// `modes` says how the shell was started, such as `/bin/zsh -l -i`. It is empty when no dry run would start an
+    /// agent or a command.
     case read(modes: [String])
     case failed(String)
     case notChecked
@@ -12,7 +12,8 @@ public enum EnvironmentCheck: Equatable, Sendable {
     }
 }
 
-/// The enabled jobs that share one agent and one `env`. The dry run of the first job speaks for the others.
+/// The enabled jobs that share one agent, or that all run commands, and one `env`. The dry run of the first job speaks
+/// for the others. A command job's dry run has no login to check.
 public struct AgentCheck: Equatable, Sendable {
     public enum Finding: Equatable, Sendable {
         case wouldStart(CommandRecord)

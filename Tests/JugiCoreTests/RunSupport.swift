@@ -21,9 +21,9 @@ struct RunFixture {
     static let prompt = "Summarize yesterday's pull requests."
 
     /// `login` and `agent` are shell code for `claude auth status` and for a run. `shell` is shell code the fake
-    /// login shell runs before the command jugi gives it.
+    /// login shell runs before the command jugi gives it. `prompt` is the command of a command job.
     init(
-        in folder: URL, login: String = Fake.loggedIn, agent: String = Fake.succeeds, shell: String = "",
+        in folder: URL, login: String = Fake.loggedIn, agent: String = Fake.succeeds, shell: String = "", prompt: String = RunFixture.prompt,
         change: (inout JobSettings) -> Void = { _ in }
     ) throws {
         self.folder = folder
@@ -47,7 +47,7 @@ struct RunFixture {
             """, at: bin.appending(component: "claude"))
         var settings = JobSettings(name: "Daily report", schedule: .hourly, cwd: work.path)
         change(&settings)
-        _ = try store.addJob(id, settings: settings, prompt: Self.prompt, now: Self.addedAt, calendar: utcCalendar)
+        _ = try store.addJob(id, settings: settings, prompt: prompt, now: Self.addedAt, calendar: utcCalendar)
     }
 
     func runner(caller: [String: String] = [:], limits: RunLimits = RunFixture.limits) throws -> Runner {
@@ -97,6 +97,13 @@ func processEnds(_ pid: Int32) -> Bool {
         usleep(10_000)
     }
     return false
+}
+
+/// The path that `/bin/pwd` prints for `url`, with every symbolic link resolved.
+func realPath(_ url: URL) -> String {
+    guard let resolved = realpath(url.path, nil) else { return url.path }
+    defer { free(resolved) }
+    return String(cString: resolved)
 }
 
 func executable(shell body: String, at url: URL) throws {
