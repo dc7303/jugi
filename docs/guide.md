@@ -342,7 +342,7 @@ The exclamation mark wins over the look for a running job.
 
 Click the icon to open the panel. It has one row for each job.
 
-<img src="images/panel.png" width="340" alt="The panel with five jobs">
+<img src="images/panel.png" width="340" alt="The panel with a blocked job at the top and four jobs under two headings">
 
 A row shows a mark, the name of the job, and one line:
 
