@@ -59,11 +59,12 @@ extension Store {
         }
     }
 
-    /// Whether `pid` is the `jugi run` that wrote `run`: the record names it, its executable is named jugi, and it started
-    /// by the second in which the run started, so it is not a process that got the pid after the run's process ended.
+    /// Whether `pid` is the `jugi run` that wrote `run`: the record names it, it started from an executable named jugi, and
+    /// it started by the second in which the run started, so it is not a process that got the pid after the run's process
+    /// ended.
     private func isTheJugiRun(_ pid: pid_t, of run: Run) -> Bool {
         guard run.pid == pid, let process = RunningProcess(pid) else { return false }
-        return process.executable.lastPathComponent == "jugi" && process.startSecond <= Int(run.startedAt.timeIntervalSince1970)
+        return process.name == "jugi" && process.startSecond <= Int(run.startedAt.timeIntervalSince1970)
     }
 
     private func stop(_ run: Run, holder: pid_t, lock: JobLock, patience: Duration) throws -> StopResult {
@@ -83,17 +84,18 @@ extension Store {
 
 /// A process as the kernel describes it.
 private struct RunningProcess {
-    let executable: URL
+    /// The name of the executable that it started from, which the kernel keeps after that file is deleted, as installing
+    /// Jugi.app again does while a run is going.
+    let name: String
     /// The second in which it started.
     let startSecond: Int
 
     /// nil when no process has the pid, or when this process may not read it.
     init?(_ pid: pid_t) {
-        var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidpath(pid, &path, UInt32(path.count)) > 0, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        executable = URL(fileURLWithPath: String(decoding: path.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self))
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        name = withUnsafeBytes(of: info.pbi_comm) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
         startSecond = Int(info.pbi_start_tvsec)
     }
 }

@@ -95,6 +95,29 @@ import Testing
     }
 }
 
+/// Installing Jugi.app again deletes the jugi that a run started from, and the run goes on. A stop still ends that run.
+@Test func aStopEndsARunWhoseJugiWasDeletedAfterItStarted() throws {
+    try withTemporaryFolder { folder in
+        let app = folder.appending(component: "Jugi.app", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        var fixture = try StopFixture(in: folder)
+        fixture.program = app.appending(component: "jugi")
+        try FileManager.default.copyItem(at: BuiltJugi.built, to: fixture.program)
+        // macOS ends a process whose new executable is deleted before the check of its first run is done.
+        #expect(try fixture.jugi.run("--version").status == 0)
+        let run = try fixture.startRun()
+        defer { run.end() }
+        try FileManager.default.removeItem(at: app)
+
+        guard case .stopped(let stopped) = try fixture.store.stopRun(of: fixture.id) else {
+            Issue.record("the stop found no run going")
+            return
+        }
+        #expect(stopped.outcome == Runner.interrupted)
+        #expect(run.wait() == RunExitCode.failedOrTimedOut.rawValue)
+    }
+}
+
 struct HolderCase: CustomTestStringConvertible, Sendable {
     let testDescription: String
     /// Changes the record of the run that is going, which a jugi run wrote.

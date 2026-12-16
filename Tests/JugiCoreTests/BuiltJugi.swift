@@ -2,17 +2,19 @@ import Foundation
 @testable import JugiCore
 import Testing
 
-/// The jugi executable that the build put beside this test bundle, run on a test's own home. A test that stops a run
-/// needs it, because a stop signals only a process whose executable is named jugi.
+/// The jugi executable that the build put beside this test bundle, or a copy of it, run on a test's own home. A test that
+/// stops a run needs it, because a stop signals only a process that started from an executable named jugi.
 struct BuiltJugi {
     let home: URL
+    let program: URL
 
-    init(home: URL) {
+    init(home: URL, program: URL = BuiltJugi.built) {
         precondition(home.path.hasPrefix(FileManager.default.temporaryDirectory.path), "a test's jugi runs only on a temporary home")
         self.home = home
+        self.program = program
     }
 
-    static let program: URL = {
+    static let built: URL = {
         var info = Dl_info()
         guard dladdr(#dsohandle, &info) != 0, let image = info.dli_fname else { return URL(fileURLWithPath: "/jugi-not-found") }
         var bundle = URL(fileURLWithPath: String(cString: image))
@@ -26,7 +28,7 @@ struct BuiltJugi {
     /// Runs jugi to its end.
     func run(_ arguments: String...) throws -> (status: Int32, output: String, errors: String) {
         let process = Process()
-        process.executableURL = Self.program
+        process.executableURL = program
         process.arguments = arguments
         process.environment = environment
         let output = Pipe(), errors = Pipe()
@@ -57,12 +59,12 @@ struct BuiltJugi {
         var none = sigset_t(0)
         posix_spawnattr_setsigmask(&attributes, &none)
 
-        let argv = ([Self.program.path] + arguments).map { strdup($0) } + [nil]
+        let argv = ([program.path] + arguments).map { strdup($0) } + [nil]
         let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer { (argv + envp).forEach { free($0) } }
         var pid: pid_t = 0
-        let code = posix_spawn(&pid, Self.program.path, &actions, &attributes, argv, envp)
-        guard code == 0 else { throw Failure("could not start \(Self.program.path): \(String(cString: strerror(code)))") }
+        let code = posix_spawn(&pid, program.path, &actions, &attributes, argv, envp)
+        guard code == 0 else { throw Failure("could not start \(program.path): \(String(cString: strerror(code)))") }
         return StartedJugi(pid: pid, log: log)
     }
 }
@@ -116,9 +118,11 @@ final class StartedJugi {
 struct StopFixture {
     let folder: URL
     let id = try! JobID("daily-report")
+    /// The jugi that starts the job's runs.
+    var program = BuiltJugi.built
     var home: URL { folder.appending(component: "home", directoryHint: .isDirectory) }
     var store: Store { Store(home: home) }
-    var jugi: BuiltJugi { BuiltJugi(home: home) }
+    var jugi: BuiltJugi { BuiltJugi(home: home, program: program) }
 
     init(in folder: URL, sleepingPrecheck: Bool = false, addedAt: Date = Date()) throws {
         self.folder = folder
