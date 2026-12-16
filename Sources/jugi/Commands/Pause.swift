@@ -67,9 +67,15 @@ struct Remove: ParsableCommand {
 
     func run() throws {
         let id = try JobID(id)
-        switch try Context.current().store.removeJobOrLeftovers(id) {
-        case .job: print("Removed \(id) and its runs.")
-        case .leftovers: print("Removed what was left of \(id).")
+        let store = Context.current().store
+        do {
+            switch try store.removeJobOrLeftovers(id) {
+            case .job: print("Removed \(id) and its runs.")
+            case .leftovers: print("Removed what was left of \(id).")
+            }
+        } catch JugiError.jobRunning where (try? store.loadJob(id)) != nil {
+            // What is left of a job without job.json has no job that jugi stop can stop.
+            throw CommandError("\(id) is running. Stop the run with jugi stop \(id), then run jugi rm \(id) again.")
         }
     }
 }

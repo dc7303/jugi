@@ -63,9 +63,13 @@ private func scheduler(_ health: SchedulerHealth, _ launchd: LaunchdState = .loa
 private let working = scheduler(.ok)
 
 private func snapshot(
-    _ entries: [JobEntry], problems: [String] = [], scheduler: SchedulerReport? = working, boxes: [JobID: BoxChoice] = [:]
+    _ entries: [JobEntry], problems: [String] = [], scheduler: SchedulerReport? = working, boxes: [JobID: BoxChoice] = [:],
+    stopping: Set<JobID> = []
 ) -> Snapshot {
-    makeSnapshot(MenuState(entries: entries, problems: problems, scheduler: scheduler, terminals: terminalOnly), now: now, calendar: newYork, boxes: boxes)
+    makeSnapshot(
+        MenuState(entries: entries, problems: problems, scheduler: scheduler, terminals: terminalOnly), now: now, calendar: newYork, boxes: boxes,
+        stopping: stopping
+    )
 }
 
 /// The job of `entry` as after a pause or a resume that came after its last run, which moves `armedAt` past that run.
@@ -459,9 +463,9 @@ private let actionCases: [ActionCase] = [
     ActionCase(name: "needs attention with a run and no conversation", entry: entry("a", attention(), notSkipped: runID),
                expected: [.runNow, .pause, .edit, .showRunFolder, .delete]),
     ActionCase(name: "running", entry: entry("a", running(since: now), notSkipped: runID, withSession: olderRunID),
-               expected: [.pause, .edit, .openConversation, .copyCommand, .showRunFolder]),
+               expected: [.stopRun, .pause, .edit, .openConversation, .copyCommand, .showRunFolder]),
     ActionCase(name: "running a paused job", entry: entry("a", enabled: false, running(since: now), notSkipped: runID),
-               expected: [.resume, .edit, .showRunFolder]),
+               expected: [.stopRun, .resume, .edit, .showRunFolder]),
     ActionCase(name: "paused without runs", entry: entry("a", enabled: false, .paused), expected: [.runNow, .resume, .edit, .delete]),
     ActionCase(name: "paused with a run and a conversation", entry: entry("a", enabled: false, .paused, notSkipped: runID, withSession: runID),
                expected: [.runNow, .resume, .edit, .openConversation, .copyCommand, .showRunFolder, .delete]),
@@ -473,6 +477,23 @@ func theActionsOfARow(_ test: ActionCase) throws {
     #expect(row.actions == test.expected)
     #expect(row.newestRunNotSkipped == test.entry.newestRunNotSkipped)
     #expect(row.newestRunWithSession == test.entry.newestRunWithSession)
+}
+
+/// While the person's stop of a run waits for the run to end, the row reads Stopping… and offers no second Stop run.
+/// A job that is not running reads as usual even when it is still among the jobs being stopped.
+@Test func aRunningRowWhoseRunIsBeingStoppedReadsStopping() throws {
+    let id = try JobID("a")
+    let stopping = try #require(snapshot([entry("a", running(since: now), notSkipped: runID)], stopping: [id]).rows.first)
+    #expect(stopping.line == "Stopping…")
+    #expect(stopping.mark == .running)
+    #expect(stopping.actions == [.pause, .edit, .showRunFolder])
+    let running = try #require(snapshot([entry("a", running(since: now), notSkipped: runID)], stopping: [try JobID("b")]).rows.first)
+    #expect(running.line == "Running for less than a minute")
+    for status in [idle(last: Runner.interrupted), .paused(last: lastRun(Runner.interrupted)), attention()] {
+        let other = try #require(snapshot([entry("a", status)], stopping: [id]).rows.first)
+        #expect(other == snapshot([entry("a", status)]).rows.first)
+        #expect(!other.actions.contains(.stopRun))
+    }
 }
 
 @Test func aRowShowsTheJobsNameAndMark() {
@@ -510,8 +531,8 @@ struct LastRunCase: CustomTestStringConvertible, Sendable {
 }
 
 private let stopped = """
-    Something stopped the run before it finished, such as the Mac shutting down or restarting, or Control-C in the terminal \
-    that started it.
+    Something stopped the run before it finished, such as Stop run, jugi stop, the Mac shutting down or restarting, or \
+    Control-C in the terminal that started it.
     """
 private let noResult = """
     The run stopped without recording how it ended, so jugi does not know what happened. Runs end this way when the Mac loses \

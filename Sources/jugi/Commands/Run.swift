@@ -106,7 +106,7 @@ struct RunJob: ParsableCommand {
         case .blocked(let block):
             return "\(blockText(block).capitalizedFirst): \(detailAndFix(block, then: "run jugi run \(job)"))"
         case Runner.interrupted:
-            return "Interrupted after \(took). Start it again with jugi run \(job)."
+            return "Stopped after \(took). Start it again with jugi run \(job)."
         case .failed(_, let message) where agentStarted && run.agent == .command:
             return "\(shortText(outcome).capitalizedFirst) in \(took): \(sentence(message)) See what it printed with jugi logs \(job) \(run.id)."
         case .failed(_, let message) where agentStarted:

@@ -33,6 +33,19 @@ private func withLock(_ body: (JobLock) throws -> Void) throws {
     }
 }
 
+@Test func theHolderOfTheLockIsTheProcessThatHoldsIt() throws {
+    try withLock { lock in
+        #expect(try lock.holder() == nil)
+        let other = try OtherProcess.holdingLock(on: lock.url)
+        #expect(try lock.holder() == other.pid)
+        other.kill()
+        #expect(try lock.holder() == nil)
+        let held = try #require(try lock.tryAcquire())
+        #expect(try lock.holder() == getpid())
+        held.release()
+    }
+}
+
 @Test func oneProcessCannotTakeTheLockTwice() throws {
     try withLock { lock in
         let first = try #require(try lock.tryAcquire())

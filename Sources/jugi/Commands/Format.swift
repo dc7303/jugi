@@ -23,6 +23,7 @@ func shortText(_ outcome: Outcome) -> String {
     switch outcome {
     case .succeeded: "succeeded"
     case .blocked(let block): blockText(block)
+    case Runner.interrupted: "stopped"
     case .failed(let exitCode?, _): "failed with exit code \(exitCode)"
     case .failed(nil, _): "failed"
     case .timedOut: "timed out"
@@ -46,6 +47,7 @@ func fullText(_ outcome: Outcome) -> String {
     switch outcome.plain {
     case .succeeded(let summary): "succeeded: \(summary)"
     case .blocked(let block): "\(blockText(block)): \(block.detail)"
+    case Runner.interrupted: "stopped"
     case .failed(_, let message): "\(shortText(outcome)): \(message)"
     case .timedOut: "timed out"
     case .skipped(.overlap): "skipped: the previous run was still going"
